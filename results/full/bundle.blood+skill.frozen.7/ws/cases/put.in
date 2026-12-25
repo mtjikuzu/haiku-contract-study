@@ -1,0 +1,6 @@
+root @ROOT@
+put n/new/one.txt first text
+get n/new/one.txt
+put n/new/one.txt second
+get n/new/one.txt
+put reports x

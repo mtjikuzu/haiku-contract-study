@@ -1,0 +1,18 @@
+deny tenant
+audit sue e
+allow
+deny tenant
+audit sue e
+allow
+deny tenant
+deny tenant
+deny unknown
+deny tenant
+allow
+allow
+deny tenant
+deny session
+err command
+deny tenant
+deny tenant
+deny role

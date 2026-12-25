@@ -1,0 +1,14 @@
+root @ROOT@
+link l8 hello.txt
+link l7 l8
+link l6 l7
+link l5 l6
+link l4 l5
+link l3 l4
+link l2 l3
+link l1 l2
+get l1
+link l0 l1
+get l0
+get a/b/c/d/e/f/g/h
+get a/b/c/deep.txt/x/y/z/w/v

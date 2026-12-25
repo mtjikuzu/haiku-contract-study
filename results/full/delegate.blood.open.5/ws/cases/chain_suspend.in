@@ -1,0 +1,18 @@
+user p acme admin
+user q acme viewer
+user r acme viewer
+doc d acme p
+session sp p 100
+session sq q 100
+session sr r 100
+delegate 1 p q d write 50
+delegate 2 q r d write 50
+at 5 sr write d
+suspend q
+at 5 sr write d
+at 5 sq read d
+resume q
+at 5 sr write d
+delegate 1 p q d write 3
+at 5 sr write d
+user m acme viewer

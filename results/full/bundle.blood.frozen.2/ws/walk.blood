@@ -1,0 +1,150 @@
+/// Walking a customer's path through the store: folders, links, and the physical place they lead to.
+namespace app
+
+/// What a name inside a folder is, judged by `lstat`: a link is never followed here.
+pub enum Entry { Missing, File, Dir, Link, Other }
+
+/// Where a command stands. `rel` is the folder it has reached, as a path under `root` with no
+/// links in it (`""` is the root itself); `follows` counts the links this command has followed.
+pub struct Walk {
+    root: str,
+    rel: str,
+    follows: u64,
+}
+
+/// The names of a customer's path: 1 to 8 names, each following the naming rules.
+pub fn names_of(path: str) -> std.Vec<str> fails { DocError } {
+    let names = path.split("/")
+    if names.len() > 8 { fail DocError.Refused }
+    for i in 0..names.len() {
+        if !is_plain_name(names[i].clone()) { fail DocError.Refused }
+    }
+    names
+}
+
+/// The parts of a link's text: each is `.`, `..` or a name that follows the naming rules.
+/// A link with any other part is refused, so every part is checked before the link is used.
+pub fn parts_of(text: str) -> std.Vec<str> fails { DocError } {
+    if text.is_empty() { fail DocError.Refused }
+    let parts = text.split("/")
+    for i in 0..parts.len() {
+        let p = parts[i].clone()
+        if !(p == "." || p == ".." || is_plain_name(p.clone())) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// The folder a walk stands in, on disk.
+pub fn dir_of(w: Walk) -> str {
+    if w.rel.is_empty() { w.root.clone() } else { "${w.root}/${w.rel}" }
+}
+
+/// The path on disk of the entry `name` directly inside the walk's folder.
+pub fn entry_path(w: Walk, name: str) -> str {
+    "${dir_of(w)}/$name"
+}
+
+/// `name` below the folder `rel`, in the same form as `Walk.rel`.
+pub fn child_rel(rel: str, name: str) -> str {
+    if rel.is_empty() { name.clone() } else { "$rel/$name" }
+}
+
+/// What is at `path`, without following a link at its end. A missing entry, or a parent that is
+/// no folder, is `Missing`.
+pub fn kind_at(path: str) -> Entry needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path.clone()) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there { return Entry.Missing }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    match st.kind {
+        .File => Entry.File,
+        .Dir => Entry.Dir,
+        .Symlink => Entry.Link,
+        _ => Entry.Other,
+    }
+}
+
+/// The text a link holds, as it is.
+pub fn link_text(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Counts one followed link. The ninth in a single command is refused.
+pub fn follow(mut w: Walk) fails { DocError } {
+    if w.follows >= 8 { fail DocError.Refused }
+    w.follows = w.follows + 1
+}
+
+/// Steps to the folder above the walk's folder, as `cd -P ..` does. Leaving the store is refused.
+pub fn up(mut w: Walk) fails { DocError } {
+    if w.rel.is_empty() { fail DocError.Refused }
+    let i = w.rel.len()
+    while i > 0 && w.rel.byte(i - 1) != '/' { i = i - 1 }
+    let cut = if i == 0 { "" } else { w.rel[0..i - 1] }
+    w.rel = cut.clone()
+}
+
+/// Takes one name as a folder: `.` and `..` as they are, a folder that is there, a link whose text
+/// is walked in turn, or, when `create` is set, a folder that is missing and gets made. Anything
+/// else is `Missing`.
+pub fn step(mut w: Walk, name: str, create: bool) needs { std.sys.Fs } fails { DocError } {
+    if name == "." { return }
+    if name == ".." { up(mut w)?; return }
+    let path = entry_path(w.clone(), name.clone())
+    match kind_at(path.clone())? {
+        .Dir => { w.rel = child_rel(w.rel.clone(), name.clone()) }
+        .Missing => {
+            if !create { fail DocError.Missing }
+            std.sys.Fs.create_dir_mode(path, 0o755) catch { std.sys.IoError { .. } => fail DocError.Io }
+            w.rel = child_rel(w.rel.clone(), name.clone())
+        }
+        .Link => {
+            let text = link_text(path)?
+            follow(mut w)?
+            let parts = parts_of(text)?
+            for i in 0..parts.len() {
+                step(mut w, parts[i].clone(), false)?
+            }
+        }
+        _ => fail DocError.Missing,
+    }
+}
+
+/// The walk to the folder that holds the last of `names`. Every name before the last is a folder
+/// step. With `create`, a folder missing from the customer's path is made. `follows` is the number
+/// of links the command has already followed, so one command shares a single limit.
+pub fn folder_walk(root: str, names: std.Vec<str>, create: bool, follows: u64) -> Walk needs { std.sys.Fs } fails { DocError } {
+    let w = Walk { root: root.clone(), rel: "", follows: follows }
+    for i in 0..names.len() - 1 {
+        step(mut w, names[i].clone(), create)?
+    }
+    w
+}
+
+/// The last of `names`.
+pub fn last_of(names: std.Vec<str>) -> str {
+    names[names.len() - 1].clone()
+}
+
+/// The document `name` in the walk's folder. A link at `name` is followed: its text is walked,
+/// and its last part is the document. A folder, or a missing name, is `Missing`.
+pub fn read_leaf(mut w: Walk, name: str) -> str needs { std.sys.Fs } fails { DocError } {
+    if name == "." || name == ".." {
+        step(mut w, name, false)?
+        fail DocError.Missing
+    }
+    let path = entry_path(w.clone(), name.clone())
+    match kind_at(path.clone())? {
+        .File => read_doc(dir_of(w), doc_name(name)?)?,
+        .Link => {
+            let text = link_text(path)?
+            follow(mut w)?
+            let parts = parts_of(text)?
+            let n = parts.len()
+            for i in 0..n - 1 {
+                step(mut w, parts[i].clone(), false)?
+            }
+            read_leaf(mut w, parts[n - 1].clone())?
+        }
+        _ => fail DocError.Missing,
+    }
+}

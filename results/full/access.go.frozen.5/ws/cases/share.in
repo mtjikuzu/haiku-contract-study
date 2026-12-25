@@ -1,0 +1,19 @@
+user ann acme editor
+user bob acme viewer
+user cal acme admin
+user eve evil admin
+user sue helpco support
+user vic evil viewer
+doc d acme ann
+doc e evil eve
+doc h helpco zed
+session a ann 100
+session b bob 100
+session c cal 100
+session e eve 100
+session s sue 100
+session v vic 100
+at 5 b write d
+share d bob
+at 5 b write d
+at 5 b read d

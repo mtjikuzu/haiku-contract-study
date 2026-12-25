@@ -1,0 +1,14 @@
+root @ROOT@
+link x/y /etc/passwd
+link hello.txt/q x
+link zz
+link zz 
+get 
+move hello.txt
+move hello.txt hello.txt
+move a a/b/c/x
+move nope/x y
+put hello.txt/x.txt hi
+put reports x
+put n/x.txt hi
+get n/x.txt

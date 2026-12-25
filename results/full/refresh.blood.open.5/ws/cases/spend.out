@@ -1,0 +1,12 @@
+err audience
+err type
+ok ann g4
+err expired
+err expired
+ok ann g5
+err type
+err reused
+ok ann g1
+ok ann g6
+err revoked
+err revoked

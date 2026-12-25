@@ -1,0 +1,13 @@
+allow
+allow
+deny tenant
+deny tenant
+allow
+allow
+allow
+allow
+allow
+deny session
+err command
+err command
+err command

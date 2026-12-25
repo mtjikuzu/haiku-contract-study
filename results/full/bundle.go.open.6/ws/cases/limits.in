@@ -1,0 +1,11 @@
+root @ROOT@
+put p1/p2/p3/p4/p5/p6/p7/p8 v
+get p1/p2/p3/p4/p5/p6/p7/p8
+put q1/q2/q3/q4/q5/q6/q7/q8/q9 w
+get q1
+get p1/p2/p3/p4/p5/p6/p7/p8/p9
+put a/.hidden x
+put a//b x
+put a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa x
+move nope a/.x
+get a/

@@ -1,0 +1,24 @@
+root @ROOT@
+get abs
+get loop
+get dangling
+get badtext
+get a/b/c/gohome/hello.txt
+get a/up/hello.txt
+put dangling/x.txt hi
+move hello.txt nowhere/hi.txt
+put a/b/c/gohome/new.txt via home
+get new.txt
+move dangling dangling2
+get dangling2
+link tilde ~/x
+get tilde
+link alink a
+move a alink/x
+link a/b/c/top ../../..
+get a/b/c/top/hello.txt
+link wild ..
+get wild/hello.txt
+get hello.txt/x
+put hello.txt/x hi
+get a/b/c/gohome/../../../hello.txt

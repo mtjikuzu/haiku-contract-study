@@ -1,0 +1,22 @@
+root @ROOT@
+get a/b/c/d/e/f/g/h
+get a/b/c/d/e/f/g/h/i
+get reports//2026/q3.txt
+get reports/2026/
+get /reports/2026/q3.txt
+get reports/2026/q3.txt/x
+get a/b/c/deep.txt
+get a/b/c
+put a/b/c/d/e/f/g/new.txt via put
+get a/b/c/d/e/f/g/new.txt
+put a/b/c/d/e/f/g/h/i.txt x
+move hello.txt .hidden
+move nope .hidden
+link nope/x y
+link dl nowhere
+link dl/x y
+put dl/x y
+link a/b/c/deep.txt/x y
+link sub/nope z
+get dl
+put dl z

@@ -1,0 +1,31 @@
+root @ROOT@
+link c1 c2
+link c2 c3
+link c3 c4
+link c4 c5
+link c5 c6
+link c6 c7
+link c7 c8
+link c8 hello.txt
+get c1
+link c0 c1
+get c0
+link f1 f2
+link f2 f3
+link f3 f4
+link f4 f5
+link f5 a
+link g1 g2
+link g2 g3
+link g3 a
+link h1 h2
+link h2 h3
+link h3 h4
+link h4 a
+put a/w1 hello
+move f1/w1 g1/q
+get a/q
+move f1/q h1/r
+move a/q c1/s
+move a/q g1/s
+get a/s

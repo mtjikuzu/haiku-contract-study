@@ -1,0 +1,11 @@
+err toolong
+err toolong
+err truncated
+err truncated
+ok 1:1:aa
+ok 1:2:aabb
+ok 2:0:
+err toolong
+err truncated
+ok 1:1024:aaaaaaaaaaaaaaaa
+err badtype

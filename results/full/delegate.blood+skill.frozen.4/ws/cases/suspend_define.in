@@ -1,0 +1,9 @@
+suspend ann
+user ann acme editor
+doc d acme ann
+session a ann 100
+at 5 a read d
+user ann acme editor
+at 5 a read d
+resume ann
+at 5 a read d

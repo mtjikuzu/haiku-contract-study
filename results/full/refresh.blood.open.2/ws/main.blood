@@ -1,0 +1,118 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: TokenError) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Early => "early",
+        .Unknown => "unknown",
+        .Type => "type",
+        .Audience => "audience",
+        .Reused => "reused",
+        .Revoked => "revoked",
+        .Command => "command",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// A number in a command: a bad one is a bad command.
+pub fn command_number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Command,
+        std.Overflow { .. } => fail TokenError.Command,
+    }
+}
+
+/// Run one command and return its reply, which is empty when the command has none.
+pub fn command(mut s: Store, line: str) -> str fails { TokenError } {
+    let w = line.split(" ")
+    if line.is_empty() {
+        ""
+    } else if w.len() == 3 && w[0] == "key" {
+        if w[2].len() < 16 { fail TokenError.Command }
+        s.keys.insert(w[1].clone(), Key(w[2].clone()))
+        let _ = s.retired.remove(w[1].clone())
+        ""
+    } else if w.len() == 2 && w[0] == "service" {
+        s.service = w[1].clone()
+        ""
+    } else if w.len() == 3 && w[0] == "retire" {
+        if !s.keys.contains(w[1].clone()) { fail TokenError.Unknown }
+        let at = command_number(w[2])?
+        s.retired.insert(w[1].clone(), at)
+        ""
+    } else if w.len() == 3 && w[0] == "logout" {
+        let now = command_number(w[1])?
+        // Logging out never lifts an earlier logout.
+        let later = match s.logouts.lookup(w[2].clone()) {
+            .Some(cut) => cut >= now,
+            .None => false,
+        }
+        if !later { s.logouts.insert(w[2].clone(), now) }
+        ""
+    } else if w.len() == 3 && w[0] == "verify" {
+        let c = check(s, number(w[1])?, w[2], "access")?
+        "ok ${c.sub}"
+    } else if w.len() == 3 && w[0] == "refresh" {
+        let c = refresh(mut s, number(w[1])?, w[2])?
+        "ok ${c.sub} ${c.fam}"
+    } else {
+        fail TokenError.Command
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let s = Store { service: "main", keys: Map.new(), retired: Map.new(), logouts: Map.new(), used: Set.new(), revoked: Set.new() }
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = try { command(mut s, line)? } catch { e => "err ${reason(e)}" }
+            if !reply.is_empty() { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,315 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// The most symbolic links one command may follow.
+pub fn max_links() -> u64 { 8 }
+
+/// One name still to be read by a walk. A literal name came from the request; the others came from the text of a link.
+pub struct Comp { name: str, literal: bool }
+
+/// What is at a path, without following a symbolic link.
+pub enum Leaf { Missing, Dir, File, Link, Other }
+
+/// A walk through the store. `stack` holds the folders the walk is in, as they really are, from the store root down, so
+/// `..` pops the real parent. `queue` holds the names still to read, the next one last. `leaf` is the name the walk ended on.
+pub struct Walk {
+    root: str,
+    stack: std.Vec<str>,
+    queue: std.Vec<Comp>,
+    links: u64,
+    leaf: str,
+}
+
+/// Splits `s` at every `/`. Nothing is checked here.
+pub fn split_slash(s: str) -> std.Vec<str> {
+    let parts: std.Vec<str> = std.Vec.new()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= s.len() {
+        if i == s.len() || s.byte(i) == '/' {
+            parts.push(s[start..i].clone())
+            start = i + 1
+        }
+        i = i + 1
+    }
+    parts
+}
+
+/// The index of the first space in `s`, or the length of `s` when there is none.
+pub fn first_space(s: str) -> u64 {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) != ' ' {
+        i = i + 1
+    }
+    i
+}
+
+/// A path from a request: 1 to 8 plain names joined by `/`. Anything else is refused.
+pub fn parse_path(s: str) -> std.Vec<str> fails { DocError } {
+    let names = split_slash(s)
+    if names.len() > 8 { fail DocError.Refused }
+    for i in 0..names.len() {
+        if !is_plain_name(names[i]) { fail DocError.Refused }
+    }
+    names
+}
+
+/// The parts of a link's text. Each part must be `.`, `..` or a plain name; any other part is refused.
+pub fn link_parts(text: str) -> std.Vec<str> fails { DocError } {
+    let parts = split_slash(text)
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if !(p == "." || p == ".." || is_plain_name(p)) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// A walk that starts in the store root and has the names of `names` still to read.
+pub fn start(root: str, names: std.Vec<str>) -> Walk {
+    let queue: std.Vec<Comp> = std.Vec.new()
+    let i = names.len()
+    while i > 0 {
+        i = i - 1
+        queue.push(Comp { name: names[i].clone(), literal: true })
+    }
+    Walk { root: root.clone(), stack: std.Vec.new(), queue: queue, links: 0, leaf: "" }
+}
+
+/// The real path of the folder the walk is in.
+pub fn folder_of(w: Walk) -> str {
+    let p = w.root.clone()
+    for i in 0..w.stack.len() {
+        p = "${p}/${w.stack[i]}"
+    }
+    p
+}
+
+/// The real path of `name` inside the folder the walk is in.
+pub fn path_in(w: Walk, name: str) -> str {
+    "${folder_of(w)}/${name}"
+}
+
+/// What is at `path`, without following a link. A missing name, or a name under something that is not a folder, is `Missing`.
+pub fn lookup(path: str) -> Leaf needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        match st.kind {
+            .File => Leaf.File,
+            .Dir => Leaf.Dir,
+            .Symlink => Leaf.Link,
+            .Other => Leaf.Other,
+        }
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => Leaf.Missing,
+        std.sys.IoError { kind: .NotDir, .. } => Leaf.Missing,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+pub fn link_text(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+pub fn make_folder(path: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.create_dir_mode(path, 0o755) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Walks the names in `w.queue` from the folder the walk is in. A link is followed: its text is checked and read in place of
+/// the link, and the walk counts it. The last name is the leaf; a link there is followed only when `follow_leaf` is set.
+/// A name that is not the leaf must be a folder, except that a literal name that is missing is created when `make` is set.
+/// Returns what the leaf is and leaves its name in `w.leaf`. Anything missing on the way, or not a folder, is `Missing`.
+pub fn walk(mut w: Walk, follow_leaf: bool, make: bool) -> Leaf needs { std.sys.Fs } fails { DocError } {
+    while !w.queue.is_empty() {
+        let c: Comp = w.queue.pop() ?? Comp { name: "", literal: false }
+        let last = w.queue.is_empty()
+        if c.name == "." {
+            if last {
+                w.leaf = "."
+                return Leaf.Dir
+            }
+        } else if c.name == ".." {
+            if w.stack.is_empty() { fail DocError.Refused }
+            let _ = w.stack.pop() ?? ""
+            if last {
+                w.leaf = ".."
+                return Leaf.Dir
+            }
+        } else {
+            let path = path_in(w, c.name)
+            let kind = lookup(path)?
+            if kind is .Link {
+                if last && !follow_leaf {
+                    w.leaf = c.name.clone()
+                    return Leaf.Link
+                }
+                w.links = w.links + 1
+                if w.links > max_links() { fail DocError.Refused }
+                let parts = link_parts(link_text(path)?)?
+                let i = parts.len()
+                while i > 0 {
+                    i = i - 1
+                    w.queue.push(Comp { name: parts[i].clone(), literal: false })
+                }
+            } else if kind is .Dir {
+                if last {
+                    w.leaf = c.name.clone()
+                    return Leaf.Dir
+                }
+                w.stack.push(c.name.clone())
+            } else if kind is .Missing {
+                if last {
+                    w.leaf = c.name.clone()
+                    return Leaf.Missing
+                }
+                if !(c.literal && make) { fail DocError.Missing }
+                make_folder(path)?
+                w.stack.push(c.name.clone())
+            } else {
+                // A file or something else can only be the leaf.
+                if last {
+                    w.leaf = c.name.clone()
+                    return kind
+                }
+                fail DocError.Missing
+            }
+        }
+    }
+    Leaf.Missing
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let w = start(root, parse_path(raw)?)
+        let leaf = walk(mut w, true, false)?
+        let text = match leaf {
+            .File => read_doc(folder_of(w), doc_name(w.leaf)?)?,
+            _ => fail DocError.Missing,
+        }
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put_doc(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let w = start(root, parse_path(raw)?)
+        let leaf = walk(mut w, false, true)?
+        match leaf {
+            .Missing => {}
+            .File => {}
+            _ => fail DocError.Refused,
+        }
+        std.sys.Fs.write(path_in(w, w.leaf), std.bytes.of_str("${text}\n")) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link_doc(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let w = start(root, names)
+        let leaf = walk(mut w, false, false)?
+        match leaf {
+            .Missing => {}
+            _ => fail DocError.Refused,
+        }
+        std.sys.Fs.symlink(target, path_in(w, w.leaf)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_doc(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = parse_path(from)?
+        let to_names = parse_path(to)?
+        let a = start(root, from_names)
+        let from_leaf = walk(mut a, false, false)?
+        match from_leaf {
+            .Missing => fail DocError.Missing,
+            _ => {}
+        }
+        let b = start(root, to_names)
+        b.links = a.links
+        let to_leaf = walk(mut b, false, false)?
+        match to_leaf {
+            .Missing => {}
+            _ => fail DocError.Refused,
+        }
+        if from_leaf is .Dir {
+            let from_path = path_in(a, a.leaf)
+            let to_folder = folder_of(b)
+            if to_folder == from_path || to_folder.starts_with("${from_path}/") { fail DocError.Refused }
+        }
+        std.sys.Fs.rename(path_in(a, a.leaf), path_in(b, b.leaf)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..].clone()
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest = line[4..]
+            let k = first_space(rest)
+            let reply = if k == rest.len() { "err command" } else { put_doc(root, rest[0..k], rest[k + 1..]) }
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let rest = line[5..]
+            let k = first_space(rest)
+            let reply = if k == rest.len() { "err command" } else { link_doc(root, rest[0..k], rest[k + 1..]) }
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let rest = line[5..]
+            let k = first_space(rest)
+            let reply = if k == rest.len() { "err command" } else { move_doc(root, rest[0..k], rest[k + 1..]) }
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

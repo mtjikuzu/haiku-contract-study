@@ -1,0 +1,228 @@
+/// The store's folders and documents, reached one name at a time. A folder the code stands in is
+/// always a real directory, reached by lstat, so the operating system never follows a link here.
+/// Links are read and followed by this file, and every name it touches stays inside the root.
+namespace app
+
+/// What lstat says a name is. `Absent` means nothing is there.
+pub enum Kind { Absent, Dir, File, Link, Other }
+
+/// Links that one command may follow.
+pub const LINK_LIMIT: u64 = 8
+
+/// The physical path of `name` in the folder `dir`, which lists the names from the root down.
+pub fn at(root: str, dir: [str], name: str) -> str {
+    let p = root.clone()
+    for c in dir {
+        p.push("/")
+        p.push(c)
+    }
+    p.push("/")
+    p.push(name)
+    p
+}
+
+/// What `path` is, without following a link at its end.
+pub fn kind_of(path: str) -> Kind needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        if st.kind is .Dir { Kind.Dir } else if st.kind is .Symlink { Kind.Link } else if st.kind is .File { Kind.File } else { Kind.Other }
+    } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { Kind.Absent } else { fail DocError.Io },
+    }
+}
+
+/// The text of the link at `path`.
+pub fn link_text(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.Fs.read_link(path)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+pub fn make_dir(path: str) needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.Fs.create_dir(path)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+pub fn make_link(target: str, path: str) needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.Fs.symlink(target, path)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+pub fn rename_path(from: str, to: str) needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.Fs.rename(from, to)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Replaces the document at `path` with `text` and a newline. The write is atomic and never
+/// follows a link at `path`.
+pub fn write_file(path: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    let bytes = std.bytes.of_str("$text\n")
+    try {
+        std.sys.Fs.write_atomic(path, bytes)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Moves `dir` one name down. `name` may be `.`, `..`, or a name in `dir`. A folder is entered.
+/// A link is followed: its text is walked from `dir`, and each use spends one of `budget`.
+/// Anything else is missing, and so is a folder that does not exist.
+pub fn enter(root: str, mut dir: Vec<str>, name: str, mut budget: u64) needs { std.sys.Fs } fails { DocError } {
+    if name == "." { return }
+    if name == ".." {
+        if dir.is_empty() { fail DocError.Refused }
+        let _above = dir.pop() ?? ""
+        return
+    }
+    let path = at(root, dir, name)
+    let k = kind_of(path)?
+    if k is .Dir {
+        dir.push(name.clone())
+    } else if k is .Link {
+        if budget == 0 { fail DocError.Refused }
+        budget -= 1
+        let parts = link_parts(link_text(path)?)?
+        for i in 0..parts.len() {
+            enter(root, mut dir, parts[i], mut budget)?
+        }
+    } else {
+        fail DocError.Missing
+    }
+}
+
+/// Walks every part of `parts` but the last, from the root, and returns the folder they name.
+/// Each part must already exist as a folder, or be reached through a link to one.
+pub fn walk_parents(root: str, parts: [str], mut budget: u64) -> Vec<str> needs { std.sys.Fs } fails { DocError } {
+    let dir: Vec<str> = []
+    for i in 0..parts.len() - 1 {
+        enter(root, mut dir, parts[i], mut budget)?
+    }
+    dir
+}
+
+/// As `walk_parents`, but a part that does not exist is created as a folder. A link that leads
+/// to nothing is still missing, and it is checked before any folder is made.
+pub fn make_parents(root: str, parts: [str], mut budget: u64) -> Vec<str> needs { std.sys.Fs } fails { DocError } {
+    let dir: Vec<str> = []
+    for i in 0..parts.len() - 1 {
+        let path = at(root, dir, parts[i])
+        let k = kind_of(path)?
+        if k is .Absent {
+            make_dir(path)?
+            dir.push(parts[i].clone())
+        } else {
+            enter(root, mut dir, parts[i], mut budget)?
+        }
+    }
+    dir
+}
+
+/// The last name of a path, taken as it is in the folder `dir`, with the links in front of it
+/// followed. A link at the end is not followed. Returns the name of the document there.
+pub fn enter_leaf(root: str, mut dir: Vec<str>, name: str, mut budget: u64) -> str needs { std.sys.Fs } fails { DocError } {
+    if name == "." || name == ".." { fail DocError.Missing }
+    let path = at(root, dir, name)
+    let k = kind_of(path)?
+    if k is .File {
+        return name.clone()
+    } else if k is .Link {
+        if budget == 0 { fail DocError.Refused }
+        budget -= 1
+        let parts = link_parts(link_text(path)?)?
+        let last = parts.len() - 1
+        for i in 0..last {
+            enter(root, mut dir, parts[i], mut budget)?
+        }
+        enter_leaf(root, mut dir, parts[last], mut budget)?
+    } else {
+        fail DocError.Missing
+    }
+}
+
+/// True when the folder `dir` is `folder/name`, or lies under it. Used so that a folder is never
+/// moved into itself.
+pub fn inside(dir: [str], folder: [str], name: str) -> bool {
+    if dir.len() <= folder.len() { return false }
+    for i in 0..folder.len() {
+        if dir[i] != folder[i] { return false }
+    }
+    dir[folder.len()] == name
+}
+
+/// The document at `raw`, with links followed. The file is read as text.
+pub fn get_doc(root: str, raw: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let parts = path_parts(raw)?
+    let budget: u64 = LINK_LIMIT
+    let dir = walk_parents(root, parts, mut budget)?
+    let leaf = enter_leaf(root, mut dir, parts[parts.len() - 1], mut budget)?
+    read_file(at(root, dir, leaf))?
+}
+
+/// Saves `text` as the document at `raw`. Missing folders are made; a link or folder already
+/// at the name is refused.
+pub fn put_doc(root: str, raw: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    let parts = path_parts(raw)?
+    let budget: u64 = LINK_LIMIT
+    let dir = make_parents(root, parts, mut budget)?
+    let path = at(root, dir, parts[parts.len() - 1])
+    let k = kind_of(path)?
+    if k is .Absent | .File {
+        write_file(path, text)?
+    } else {
+        fail DocError.Refused
+    }
+}
+
+/// Makes a link at `raw` holding `target`. Nothing may already be at the name, and no folder is
+/// made. An absolute target is refused.
+pub fn link_doc(root: str, raw: str, target: str) needs { std.sys.Fs } fails { DocError } {
+    let parts = path_parts(raw)?
+    if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+    let budget: u64 = LINK_LIMIT
+    let dir = walk_parents(root, parts, mut budget)?
+    let path = at(root, dir, parts[parts.len() - 1])
+    let k = kind_of(path)?
+    if k is .Absent {
+        make_link(target, path)?
+    } else {
+        fail DocError.Refused
+    }
+}
+
+/// Renames the document, link or folder at `from` to `to`. Folders on the way to both are
+/// followed; the last name of each is taken as it is. `from` is looked at first.
+pub fn move_doc(root: str, from: str, to: str) needs { std.sys.Fs } fails { DocError } {
+    let fparts = path_parts(from)?
+    let tparts = path_parts(to)?
+    let budget: u64 = LINK_LIMIT
+    let fdir = walk_parents(root, fparts, mut budget)?
+    let fname = fparts[fparts.len() - 1]
+    let fk = kind_of(at(root, fdir, fname))?
+    if fk is .Absent { fail DocError.Missing }
+    let tdir = walk_parents(root, tparts, mut budget)?
+    let tname = tparts[tparts.len() - 1]
+    let tk = kind_of(at(root, tdir, tname))?
+    if !(tk is .Absent) { fail DocError.Refused }
+    if fk is .Dir && inside(tdir, fdir, fname) { fail DocError.Refused }
+    rename_path(at(root, fdir, fname), at(root, tdir, tname))?
+}

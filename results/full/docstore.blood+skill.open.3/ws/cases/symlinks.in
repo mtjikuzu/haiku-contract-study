@@ -1,0 +1,5 @@
+root @ROOT@
+get escape/passwd
+get leafln
+get escape
+get hello.txt

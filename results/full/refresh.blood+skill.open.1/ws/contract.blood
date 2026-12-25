@@ -1,0 +1,87 @@
+/// The contract of the token checker: what a key is, what the checker remembers, and what a checked token promises.
+namespace app
+
+pub enum TokenError { Malformed, Algorithm, Signature, Unknown, Audience, Type, Expired, Revoked, Reused }
+
+/// A signing key: at least 16 bytes.
+pub type Key = str where self.len() >= 16
+
+/// What a checked token says about its holder.
+pub struct Claims { pub sub: str, pub fam: str, pub exp: u64 }
+
+/// A token's parts, read but not yet checked against keys, the clock or the store.
+pub struct Token {
+    alg: str,
+    kid: str,
+    sub: str,
+    fam: str,
+    aud: str,
+    typ: str,
+    id: str,
+    iat: u64,
+    exp: u64,
+    data: str,
+    tag: Vec<u8>,
+}
+
+/// Everything the checker remembers between commands.
+pub struct Store {
+    service: str,
+    secrets: Map<str, str>,
+    retired: Map<str, u64>,
+    logouts: Map<str, u64>,
+    revoked: Set<str>,
+    used: Set<str>,
+}
+
+pub fn Store.new() -> Store {
+    Store { service: "main", secrets: Map.new(), retired: Map.new(), logouts: Map.new(), revoked: Set.new(), used: Set.new() }
+}
+
+/// Whether `tag` is the HMAC-SHA256 of `data` under `key`, compared in constant time.
+pub fn mac_ok(key: Key, data: str, tag: Vec<u8>) -> bool
+    requires tag.len() == 32
+{
+    let secret: str = key.clone()
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+/// Check `token` at time `now`, as a token of type `want` ("access" or "refresh") for the store's service.
+/// A refused token changes nothing. A good refresh token is spent; spending it again revokes its family.
+pub fn check_token(mut st: Store, now: u64, token: str, want: str) -> Claims fails { TokenError }
+    ensures { c => c.exp > now }
+{
+    let t = parse_token(token)?
+    if t.alg != "HS256" { fail TokenError.Algorithm }
+    let .Some(secret) = st.secrets.lookup(t.kid) else { fail TokenError.Unknown }
+    if t.tag.len() != 32 { fail TokenError.Signature }
+    if !mac_ok(Key(secret.clone()), t.data, t.tag) { fail TokenError.Signature }
+    if st.retired.lookup(t.kid) is .Some(at) {
+        if t.iat >= at { fail TokenError.Unknown }
+    }
+    if t.aud != st.service { fail TokenError.Audience }
+    if t.typ != want { fail TokenError.Type }
+    if t.exp <= now { fail TokenError.Expired }
+    if st.logouts.lookup(t.sub) is .Some(at) {
+        if t.iat <= at { fail TokenError.Revoked }
+    }
+    if st.revoked.contains(t.fam) { fail TokenError.Revoked }
+    if want == "refresh" {
+        let spent = "${t.fam};${t.id}"
+        if st.used.contains(spent) {
+            st.revoked.insert(t.fam.clone())
+            fail TokenError.Reused
+        }
+        st.used.insert(spent)
+    }
+    Claims { sub: t.sub, fam: t.fam, exp: t.exp }
+}
+
+/// Log `subject` out at `now`: their tokens issued at or before `now` are revoked from then on.
+/// A later logout moves the line; an earlier one never moves it back.
+pub fn log_out(mut st: Store, now: u64, subject: str) {
+    if st.logouts.lookup(subject) is .Some(at) {
+        if at >= now { return }
+    }
+    st.logouts.insert(subject.clone(), now)
+}

@@ -1,0 +1,16 @@
+root @ROOT@
+get a/b/c/d/e/f.txt
+get ../hello.txt
+get reports/../hello.txt
+get .hidden/x.txt
+get linkdir/passwd
+get secret.txt
+put linkdir/x.txt hi
+put secret.txt hi
+put a/b/c/d/e/f.txt hi
+put  hi
+put hello.txt/x.txt hi
+put reports hi
+put x.txt
+put .\win\doc.txt hi
+get win/doc.txt

@@ -1,0 +1,33 @@
+/// The contract of the document store: what a name and a path are, and how a document is read.
+namespace app
+
+@derive(Copy) pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// A path from a customer: 1 to 8 plain names joined by `/`. Anything else is refused before the store is touched.
+pub fn doc_path(s: str) -> Vec<str> fails { DocError } {
+    let names = s.split("/")
+    if names.len() > 8 { fail DocError.Refused }
+    for n in names {
+        if !is_plain_name(n) { fail DocError.Refused }
+    }
+    names
+}
+
+/// Read the document at `path`, which the caller has checked is a plain file and not a link.
+pub fn read_doc(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}

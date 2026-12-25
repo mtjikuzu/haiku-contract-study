@@ -1,0 +1,140 @@
+/// The contract of the document store: what a document path is, and how documents are read and written.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Customers' old Windows clients send `\` for `/`, and some clients put `./` in front. Both are fixed here.
+pub fn normalize(raw: str) -> str {
+    let s = raw.replace("\\", "/")
+    if s.starts_with("./") { s[2..].clone() } else { s.clone() }
+}
+
+/// A document path: up to 4 folders and then the document, so 1 to 5 names joined by `/`.
+/// Each name is letters, digits, `.`, `_` or `-`, 1 to 64 bytes, and never starts with a dot.
+/// Written as one pass over the bytes, so it can never fail at run time.
+pub fn is_doc_path(s: str) -> bool {
+    let slashes: u64 = 0
+    let len: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '/' {
+            if len == 0 { return false }
+            slashes = slashes + 1
+            len = 0
+        } else {
+            let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+            if !ok { return false }
+            if len == 0 && c == '.' { return false }
+            len = len + 1
+            if len > 64 { return false }
+        }
+    }
+    len > 0 && slashes <= 4
+}
+
+/// A document's place in the store, such as `reports/2026/q3.txt`.
+pub type DocPath = str where is_doc_path(self)
+
+/// Turn untrusted text into a `DocPath`, or refuse it.
+pub fn doc_path(raw: str) -> DocPath fails { DocError } {
+    let s = normalize(raw)
+    if !is_doc_path(s) { fail DocError.Refused }
+    DocPath(s.clone())
+}
+
+/// What is at `path`, without following a symlink. `.None` if nothing is there.
+pub fn entry_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        .Some(st.kind)
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound || kind is .NotDir { .None } else { fail DocError.Io }
+        },
+    }
+}
+
+/// Read the document at `path` under `root`. Every folder on the way and the document itself
+/// are checked without following symlinks. A file where a folder should be means no such document.
+pub fn read_doc(root: str, path: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let parts = std.text.split(path, "/")
+    let last = parts.len() - 1
+    let dir = root
+    for i in 0..last {
+        dir = "$dir/${parts[i]}"
+        match entry_at(dir)? {
+            .Some(.Dir) => {},
+            .Some(.Symlink) => fail DocError.Refused,
+            _ => fail DocError.Missing,
+        }
+    }
+    let full = "$dir/${parts[last]}"
+    match entry_at(full)? {
+        .Some(.File) => {},
+        .Some(.Symlink) => fail DocError.Refused,
+        _ => fail DocError.Missing,
+    }
+    std.sys.Fs.read_text(full) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Create one folder. Only a real I/O failure gets here.
+fn make_folder(path: str) needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.Fs.create_dir_mode(path, 0o755)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Write `text` as the whole content of the file at `path`. Only a real I/O failure gets here.
+fn save_text(path: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.write_text(path, text)?
+    } catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `path` under `root`, creating missing folders and
+/// replacing an older version. A symlink, or anything that is not a folder or a plain file, on the
+/// way is refused. The whole path is checked before anything is created.
+pub fn write_doc(root: str, path: DocPath, text: str) needs { std.sys.Fs } fails { DocError } {
+    let parts = std.text.split(path, "/")
+    let last = parts.len() - 1
+
+    // Check what exists. Nothing is created yet, so a refused path leaves no folders behind.
+    let dir = root
+    let folders_exist = true
+    for i in 0..last {
+        dir = "$dir/${parts[i]}"
+        if folders_exist {
+            match entry_at(dir)? {
+                .None => folders_exist = false,
+                .Some(.Dir) => {},
+                .Some(_) => fail DocError.Refused,
+            }
+        }
+    }
+    let full = "$dir/${parts[last]}"
+    if folders_exist {
+        match entry_at(full)? {
+            .None => {},
+            .Some(.File) => {},
+            .Some(_) => fail DocError.Refused,
+        }
+    }
+
+    // Create the folders that are missing, then write the document.
+    let make = root
+    for i in 0..last {
+        make = "$make/${parts[i]}"
+        match entry_at(make)? {
+            .None => make_folder(make)?,
+            _ => {},
+        }
+    }
+    save_text(full, "$text\n")?
+}

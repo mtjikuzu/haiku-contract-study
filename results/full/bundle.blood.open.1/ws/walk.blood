@@ -1,0 +1,118 @@
+/// Walks a path through the store. Every folder on the way is a real folder, never a link, so the
+/// real path of anything the walk returns stays inside the store.
+namespace app
+
+/// What stands at the last name of a walked path. `Link` is only returned when the link is not followed.
+pub enum Found { Nothing, File, Dir, Link, Other }
+
+/// Where a walk ended. `folder` holds the real folders passed through, from the store root down, so
+/// `folder` alone is the real folder for an empty `leaf`. `links` counts the links followed so far by
+/// the whole command.
+pub struct Walk { folder: std.Vec<str>, leaf: str, found: Found, links: u64 }
+
+/// One name still to walk. `user` is true for names from the command's own path, and false for names
+/// that came out of a link's text.
+pub struct Item { name: str, user: bool }
+
+/// The real path of `name` inside `folder`, which sits under `root`.
+pub fn real_path(root: str, folder: std.Vec<str>, name: str) -> str {
+    let p = root.clone()
+    for i in 0..folder.len() {
+        let d = folder[i].clone()
+        p = "$p/$d"
+    }
+    "$p/$name"
+}
+
+/// Whether `folder` starts with every name of `prefix`.
+pub fn starts_with_folder(folder: std.Vec<str>, prefix: std.Vec<str>) -> bool {
+    if folder.len() < prefix.len() { return false }
+    for i in 0..prefix.len() {
+        if folder[i] != prefix[i] { return false }
+    }
+    true
+}
+
+/// What stands at `path` itself. A symbolic link counts as a link, whatever it points to.
+pub fn found_at(path: str) -> Found needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path.clone()) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there { return Found.Nothing }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if st.kind is .Dir { return Found.Dir }
+    if st.kind is .Symlink { return Found.Link }
+    if st.kind is .File { return Found.File }
+    Found.Other
+}
+
+/// Walks `names` from the store root.
+///
+/// A folder among the names must be a folder, or a link that leads to one. A link is followed by
+/// walking its text in its place, and its text may use `.` and `..`. A `..` that would leave the store
+/// is refused. The last name is followed only when `follow_leaf` is true. A missing folder named by
+/// the command's own path is created when `make_dirs` is true. Anything else missing, or a non-folder
+/// in the middle, is missing. `links` is how many links earlier walks of the same command followed.
+pub fn walk(root: str, names: std.Vec<str>, follow_leaf: bool, make_dirs: bool, links: u64) -> Walk needs { std.sys.Fs } fails { DocError } {
+    let items: std.Vec<Item> = std.Vec.new()
+    for i in 0..names.len() {
+        let n = names[i].clone()
+        items.push(Item { name: n, user: true })
+    }
+    let folder: std.Vec<str> = std.Vec.new()
+    let pos: u64 = 0
+    let used = links
+    while pos < items.len() {
+        let name = items[pos].name.clone()
+        let user = items[pos].user
+        pos = pos + 1
+        let last = pos == items.len()
+        if name == "." {
+            if last { return Walk { folder, leaf: "", found: Found.Dir, links: used } }
+        } else if name == ".." {
+            if folder.is_empty() { fail DocError.Refused }
+            let _ = folder.pop() ?? ""
+            if last { return Walk { folder, leaf: "", found: Found.Dir, links: used } }
+        } else {
+            let path = real_path(root, folder, name.clone())
+            let found = found_at(path.clone())?
+            match found {
+                .Nothing => {
+                    if last { return Walk { folder, leaf: name, found: Found.Nothing, links: used } }
+                    if !(user && make_dirs) { fail DocError.Missing }
+                    std.sys.Fs.create_dir(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    folder.push(name)
+                }
+                .Dir => {
+                    if last { return Walk { folder, leaf: name, found: Found.Dir, links: used } }
+                    folder.push(name)
+                }
+                .File => {
+                    if last { return Walk { folder, leaf: name, found: Found.File, links: used } }
+                    fail DocError.Missing
+                }
+                .Other => {
+                    if last { return Walk { folder, leaf: name, found: Found.Other, links: used } }
+                    fail DocError.Missing
+                }
+                .Link => {
+                    if last && !follow_leaf { return Walk { folder, leaf: name, found: Found.Link, links: used } }
+                    used = used + 1
+                    if used > 8 { fail DocError.Refused }
+                    let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    let parts = link_parts(text)?
+                    let next: std.Vec<Item> = std.Vec.new()
+                    for i in 0..parts.len() {
+                        let p = parts[i].clone()
+                        next.push(Item { name: p, user: false })
+                    }
+                    for i in pos..items.len() {
+                        let q = items[i].name.clone()
+                        next.push(Item { name: q, user: items[i].user })
+                    }
+                    items = next
+                    pos = 0
+                }
+            }
+        }
+    }
+    Walk { folder, leaf: "", found: Found.Dir, links: used }
+}

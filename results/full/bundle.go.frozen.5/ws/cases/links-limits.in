@@ -1,0 +1,23 @@
+root @ROOT@
+link l1 hello.txt
+link l2 l1
+link l3 l2
+link l4 l3
+link l5 l4
+link l6 l5
+link l7 l6
+link l8 l7
+get l8
+link l9 l8
+get l9
+link p q
+link q p
+get p
+get q/x
+link dang nowhere
+get dang
+put dang/x.txt hi
+get nowhere/x.txt
+link self .
+get self/hello.txt
+get self

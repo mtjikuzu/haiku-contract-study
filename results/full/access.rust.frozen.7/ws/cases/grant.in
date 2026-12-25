@@ -1,0 +1,21 @@
+user sue helpco support
+user ann acme editor
+user eve evil admin
+doc d acme ann
+doc e evil eve
+session s sue 100
+session a ann 100
+at 5 s read d
+grant acme 10
+at 9 s read d
+grant acme 3
+at 3 s read d
+grant acme 50
+at 49 s read d
+at 50 s read d
+at 5 s write d
+share d sue
+share d nobody
+at 5 s write d
+at 5 a read e
+at 5 a write d

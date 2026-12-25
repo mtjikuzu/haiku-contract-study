@@ -1,0 +1,22 @@
+user ann acme editor
+user eve evil viewer
+user fay acme viewer
+doc d acme ann
+session e eve 100
+session f fay 100
+group g evil
+group h evil
+join g h
+join h g
+join g eve
+join h fay
+delegate 1 ann h d read 50
+at 5 e read d
+at 5 e write d
+delegate 1 ann h d write 50
+at 5 e write d
+at 5 f write d
+at 5 f read d
+suspend ann
+at 5 e write d
+at 5 f read d

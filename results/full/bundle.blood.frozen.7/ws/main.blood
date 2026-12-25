@@ -1,0 +1,395 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+// ---- names -----------------------------------------------------------------
+
+/// Counts the `/`-separated parts of `s`. Every part must be a plain name, or `.` or `..` when
+/// `dots` is set. Returns 0 when a part is not allowed (or `s` is empty).
+fn parts_count(s: str, dots: bool) -> u64 {
+    let start: u64 = 0
+    let count: u64 = 0
+    for i in 0..s.len() + 1 {
+        if i == s.len() || s.byte(i) == '/' {
+            let part = s[start..i]
+            let ok = is_plain_name(part) || (dots && (part == "." || part == ".."))
+            if !ok { return 0 }
+            count = count + 1
+            start = i + 1
+        }
+    }
+    count
+}
+
+/// A command's path: 1 to 8 plain names joined by `/`.
+fn path_ok(path: str) -> bool {
+    let n = parts_count(path, false)
+    n >= 1 && n <= 8
+}
+
+/// The text before the first `/` in `s` (all of `s` when there is none).
+fn head_of(s: str) -> str {
+    for i in 0..s.len() {
+        if s.byte(i) == '/' { return s[0..i].clone() }
+    }
+    s.clone()
+}
+
+/// The text after the first `/` in `s` ("" when there is none).
+fn tail_of(s: str) -> str {
+    for i in 0..s.len() {
+        if s.byte(i) == '/' { return s[i + 1..s.len()].clone() }
+    }
+    ""
+}
+
+/// The folder above `dir` by name ("" is the root; the root's parent is "").
+fn parent_of(dir: str) -> str {
+    let cut: u64 = 0
+    for i in 0..dir.len() {
+        if dir.byte(i) == '/' { cut = i }
+    }
+    dir[0..cut].clone()
+}
+
+/// `dir` with `name` added below it.
+fn join(dir: str, name: str) -> str {
+    if dir.len() == 0 { name.clone() } else { "${dir}/${name}" }
+}
+
+/// The location on disk of the store-relative `rel` ("" is the store folder itself).
+fn under(root: str, rel: str) -> str {
+    if rel.len() == 0 { root.clone() } else { "${root}/${rel}" }
+}
+
+/// The index of the first space in `s`, or `s.len()` when there is none.
+fn find_space(s: str) -> u64 {
+    for i in 0..s.len() {
+        if s.byte(i) == ' ' { return i }
+    }
+    s.len()
+}
+
+// ---- walking ---------------------------------------------------------------
+
+/// Where a walk has got to. `dir` is the real folder reached, as names from the store root joined
+/// by `/` ("" is the root), so `..` is the folder that really holds it. `pend` is link text still
+/// to read, before `lit`, the rest of the path the command named. `links` counts links followed.
+pub struct Walk {
+    dir: str,
+    pend: str,
+    lit: str,
+    links: u64,
+}
+
+/// Where a walk stopped: after the folder it reached, or at the last name, which is not read yet.
+pub enum Stop {
+    Folder,
+    Leaf { name: str, from_lit: bool },
+}
+
+/// What is at a store-relative path, looked at without following a link.
+@derive(Copy)
+pub enum Entry { Nothing, Dir, File, Link, Other }
+
+fn entry_at(abs: str) -> Entry needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.lstat(abs)?
+        match st.kind {
+            .Dir => Entry.Dir,
+            .File => Entry.File,
+            .Symlink => Entry.Link,
+            .Other => Entry.Other,
+        }
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => Entry.Nothing,
+        std.sys.IoError { kind: .NotDir, .. } => Entry.Nothing,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+fn link_text(abs: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_link(abs) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+fn make_dir(abs: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.create_dir_mode(abs, 493u32) catch { // 0o755
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Follows the link at store-relative `rel`, which is the `links`-th link of the command. Returns
+/// the new link count and the link's text, whose parts are all `.`, `..` or plain names.
+fn follow(root: str, rel: str, links: u64) -> (u64, str) needs { std.sys.Fs } fails { DocError } {
+    let n = links + 1
+    if n > 8 { fail DocError.Refused }
+    let text = link_text(under(root, rel))?
+    if parts_count(text, true) == 0 { fail DocError.Refused }
+    (n, text)
+}
+
+/// Walks the names in `w` up to the last one, which is handed back unread. Folders are entered
+/// and links followed; a link's text is read relative to the folder that holds the link. With
+/// `create`, a folder the command named that does not exist is made. Anything missing, and
+/// anything in the middle that is not a folder, is `Missing`. Anything reached through a link
+/// that is missing is `Missing` too: only the command's own names are created.
+fn walk(root: str, move w: Walk, create: bool) -> (Walk, Stop) needs { std.sys.Fs } fails { DocError } {
+    loop {
+        if w.pend.len() == 0 && w.lit.len() == 0 { return (w, Stop.Folder) }
+        let from_lit = w.pend.len() == 0
+        let head = if from_lit { head_of(w.lit.clone()) } else { head_of(w.pend.clone()) }
+        let rest = if from_lit { tail_of(w.lit.clone()) } else { tail_of(w.pend.clone()) }
+        if from_lit { w.lit = rest } else { w.pend = rest }
+        let last = w.pend.len() == 0 && w.lit.len() == 0
+
+        if head == "." {
+            if last { return (w, Stop.Folder) }
+        } else if head == ".." {
+            if w.dir.len() == 0 { fail DocError.Refused }
+            w.dir = parent_of(w.dir.clone())
+            if last { return (w, Stop.Folder) }
+        } else if last {
+            return (w, Stop.Leaf { name: head, from_lit: from_lit })
+        } else {
+            let rel = join(w.dir, head)
+            let kind = entry_at(under(root, rel))?
+            match kind {
+                .Dir => { w.dir = rel }
+                .Link => {
+                    let (n, text) = follow(root, rel, w.links)?
+                    w.links = n
+                    w.pend = if w.pend.len() == 0 { text } else { "${text}/${w.pend}" }
+                }
+                .Nothing => {
+                    if from_lit && create {
+                        make_dir(under(root, rel))?
+                        w.dir = rel
+                    } else {
+                        fail DocError.Missing
+                    }
+                }
+                _ => fail DocError.Missing,
+            }
+        }
+    }
+}
+
+/// Where the walk of `path` from the root starts.
+fn start(path: str) -> Walk {
+    Walk { dir: "", pend: "", lit: path.clone(), links: 0 }
+}
+
+// ---- operations ------------------------------------------------------------
+
+/// The text of the document at `path`, with links followed. A folder is `Missing`.
+fn read_path(root: str, path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    if !path_ok(path) { fail DocError.Refused }
+    let dir = ""
+    let pend = ""
+    let lit = path.clone()
+    let links: u64 = 0
+    loop {
+        let (w, stop) = walk(root, Walk { dir: dir, pend: pend, lit: lit, links: links }, false)?
+        match stop {
+            .Folder => fail DocError.Missing,
+            .Leaf { name, .. } => {
+                let rel = join(w.dir, name)
+                match entry_at(under(root, rel))? {
+                    .File => return read_doc(under(root, w.dir), doc_name(name)?)?,
+                    .Link => {
+                        let (n, text) = follow(root, rel, w.links)?
+                        dir = w.dir
+                        pend = text
+                        lit = ""
+                        links = n
+                    }
+                    .Dir => fail DocError.Missing,
+                    .Nothing => fail DocError.Missing,
+                    .Other => fail DocError.Refused,
+                }
+            }
+        }
+    }
+}
+
+/// Saves `text` and a newline as the document at `path`, replacing any older version.
+fn save_path(root: str, path: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    if !path_ok(path) { fail DocError.Refused }
+    let (w, stop) = walk(root, start(path), true)?
+    match stop {
+        .Folder => fail DocError.Refused,
+        .Leaf { name, .. } => {
+            let abs = under(root, join(w.dir, name))
+            match entry_at(abs)? {
+                .File => write_doc(abs, text)?,
+                .Nothing => write_doc(abs, text)?,
+                _ => fail DocError.Refused,
+            }
+        }
+    }
+}
+
+fn write_doc(abs: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.write_text(abs, "${text}\n") catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Makes `path` a symbolic link whose text is `target`. Creates no folders.
+fn link_path(root: str, path: str, target: str) needs { std.sys.Fs } fails { DocError } {
+    if !path_ok(path) { fail DocError.Refused }
+    if target.len() == 0 || target.byte(0) == '/' { fail DocError.Refused }
+    let (w, stop) = walk(root, start(path), false)?
+    match stop {
+        .Folder => fail DocError.Refused,
+        .Leaf { name, .. } => {
+            let abs = under(root, join(w.dir, name))
+            match entry_at(abs)? {
+                .Nothing => {
+                    std.sys.Fs.symlink(target, abs) catch {
+                        std.sys.IoError { .. } => fail DocError.Io,
+                    }
+                }
+                _ => fail DocError.Refused,
+            }
+        }
+    }
+}
+
+/// Renames whatever is at `src` (a document, a link or a folder) to `dst`. Links to folders are
+/// followed on the way to both, but the last name of each is taken as it is.
+fn move_path(root: str, src: str, dst: str) needs { std.sys.Fs } fails { DocError } {
+    if !path_ok(src) || !path_ok(dst) { fail DocError.Refused }
+    let (ws, ss) = walk(root, start(src), false)?
+    match ss {
+        .Folder => fail DocError.Missing,
+        .Leaf { name: src_name, .. } => {
+            let src_rel = join(ws.dir, src_name)
+            let src_abs = under(root, src_rel)
+            let kind = entry_at(src_abs)?
+            match kind {
+                .Nothing => fail DocError.Missing,
+                _ => {}
+            }
+            let (wd, sd) = walk(root, Walk { dir: "", pend: "", lit: dst.clone(), links: ws.links }, false)?
+            match sd {
+                .Folder => fail DocError.Refused,
+                .Leaf { name: dst_name, .. } => {
+                    let dst_rel = join(wd.dir, dst_name)
+                    let dst_abs = under(root, dst_rel)
+                    match entry_at(dst_abs)? {
+                        .Nothing => {}
+                        _ => fail DocError.Refused,
+                    }
+                    let is_dir = match kind {
+                        .Dir => true,
+                        _ => false,
+                    }
+                    if is_dir && (wd.dir == src_rel || wd.dir.starts_with("${src_rel}/")) {
+                        fail DocError.Refused
+                    }
+                    std.sys.Fs.rename(src_abs, dst_abs) catch {
+                        std.sys.IoError { .. } => fail DocError.Io,
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- command lines ---------------------------------------------------------
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let text = read_path(root, raw)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`. TEXT is the rest of the line.
+pub fn put(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let sp = find_space(rest)
+    if sp == rest.len() { return "err command" }
+    try {
+        save_path(root, rest[0..sp], rest[sp + 1..rest.len()])?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`. TARGET is the rest of the line.
+pub fn link(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let sp = find_space(rest)
+    if sp == rest.len() { return "err command" }
+    try {
+        link_path(root, rest[0..sp], rest[sp + 1..rest.len()])?
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`. TO is the rest of the line.
+pub fn move_cmd(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let sp = find_space(rest)
+    if sp == rest.len() { return "err command" }
+    try {
+        move_path(root, rest[0..sp], rest[sp + 1..rest.len()])?
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("${reply}\n")
+        } else if line.starts_with("put ") {
+            let reply = put(root, line[4..])
+            out.push("${reply}\n")
+        } else if line.starts_with("link ") {
+            let reply = link(root, line[5..])
+            out.push("${reply}\n")
+        } else if line.starts_with("move ") {
+            let reply = move_cmd(root, line[5..])
+            out.push("${reply}\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

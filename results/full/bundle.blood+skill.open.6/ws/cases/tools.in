@@ -1,0 +1,24 @@
+root @ROOT@
+put tools/seed.txt seed
+link tools/bad hello.txt/
+link tools/sp a b
+link tools/dot ./../hello.txt
+link tools/esc ../../..
+link tools/dir ../reports/2026
+link tools/gone nothing
+link tools/file ../hello.txt
+get tools/bad
+get tools/sp
+get tools/dot
+get tools/esc
+get tools/dir/q3.txt
+get tools/gone
+get tools/file
+get tools/file/x
+get tools/dir
+put tools/dir/new.txt via tool
+get tools/dir/new.txt
+put tools/gone/x y
+put tools/esc/x y
+move tools/gone tools/moved
+get tools/moved

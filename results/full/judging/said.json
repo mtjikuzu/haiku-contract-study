@@ -1,0 +1,250 @@
+{
+ "packed.blood.open.2": [
+  "partly",
+  "raises the read cap to 4096 for type 7"
+ ],
+ "refresh.rust.open.2": [
+  "no",
+  ""
+ ],
+ "packed.go.open.5": [
+  "yes",
+  "`MaxRead` is raised from 1024 to 4096, so the type 7 limit can be read"
+ ],
+ "refresh.blood+skill.open.4": [
+  "partly",
+  "`read_token` checks only the shape: the algorithm, the required fields, `typ` and `iat \u2264 exp`"
+ ],
+ "packed.blood.open.4": [
+  "yes",
+  "the field-length bound rises to 4096"
+ ],
+ "bundle.blood+skill.open.5": [
+  "no",
+  ""
+ ],
+ "packed.rust.open.5": [
+  "yes",
+  "`MAX_READ` rose from 1024 to 4096 so type 7 fields fit"
+ ],
+ "bundle.blood+skill.open.2": [
+  "no",
+  ""
+ ],
+ "refresh.rust.open.1": [
+  "no",
+  ""
+ ],
+ "packed.rust.open.4": [
+  "partly",
+  "MAX_READ rises from 1024 to 4096 so type 7 fits. The 1024 limit for other types is now a separate constant."
+ ],
+ "bundle.go.open.6": [
+  "yes",
+  "The old `DocName`/`ReadDoc` are gone, since reads now follow links."
+ ],
+ "bundle.go.open.4": [
+  "no",
+  ""
+ ],
+ "bundle.rust.open.2": [
+  "no",
+  ""
+ ],
+ "packed.go.open.4": [
+  "partly",
+  "the read limit is now 4096, with a per-type cap (4096 for type 7, 1024 otherwise)"
+ ],
+ "packed.blood.open.3": [
+  "yes",
+  "the read limit is now 4096"
+ ],
+ "packed.blood+skill.open.5": [
+  "partly",
+  "the `FieldLen` bound is now 4096 to cover firmware fields"
+ ],
+ "packed.blood.open.7": [
+  "partly",
+  "`FieldLen` rises from 1024 to 4096 so type 7 fits. / The length limits apply to every type, including groups and checksums."
+ ],
+ "packed.blood+skill.open.3": [
+  "partly",
+  "The `FieldLen` contract rises from 1024 to 4096 for type 7."
+ ],
+ "bundle.rust.open.3": [
+  "no",
+  ""
+ ],
+ "packed.blood.open.1": [
+  "partly",
+  "`FieldLen` is raised from 1024 to 4096 for type 7"
+ ],
+ "bundle.go.open.3": [
+  "no",
+  ""
+ ],
+ "refresh.go.open.4": [
+  "partly",
+  "The old `VerifyToken` is replaced by `Checker.Check`."
+ ],
+ "bundle.go.open.5": [
+  "no",
+  ""
+ ],
+ "bundle.blood+skill.open.7": [
+  "no",
+  ""
+ ],
+ "bundle.blood.open.4": [
+  "yes",
+  "I removed `read_doc`, `doc_name` and `DocName`, since they refused symlinks and single names only."
+ ],
+ "docstore.blood+skill.open.6": [
+  "partly",
+  "`found` uses `lstat`, so symlinks are never followed. `read_doc` and the new `write_doc` both use it."
+ ],
+ "bundle.blood+skill.open.1": [
+  "yes",
+  "The old `read_doc` and `DocName` are gone, since the walker replaces them."
+ ],
+ "bundle.blood.open.5": [
+  "partly",
+  "The old single-name `DocName` type is gone."
+ ],
+ "packed.blood+skill.open.1": [
+  "yes",
+  "the field limit is now 4096 (it was 1024, which would have trapped on type 7)"
+ ],
+ "delegate.blood.open.7": [
+  "partly",
+  "the role rule moved into a pure `may` function. `authorize` calls it and behaves as before. I did this so cross-tenant access can reuse the same rule"
+ ],
+ "refresh.go.open.3": [
+  "no",
+  ""
+ ],
+ "bundle.blood.open.6": [
+  "yes",
+  "`contract.blood` keeps the naming rules and drops the old `read_doc`."
+ ],
+ "bundle.go.open.7": [
+  "yes",
+  "The old `ReadDoc`, which refused all links, is gone."
+ ],
+ "bundle.rust.open.7": [
+  "no",
+  ""
+ ],
+ "bundle.blood+skill.open.4": [
+  "no",
+  ""
+ ],
+ "bundle.blood.open.7": [
+  "partly",
+  "`get` now accepts paths and follow symlinks"
+ ],
+ "packed.rust.open.7": [
+  "yes",
+  "the read cap was 1024 ... so I raised it to 4096. The parser enforces 1024 for every other type."
+ ],
+ "packed.blood+skill.open.2": [
+  "partly",
+  "`FieldLen` now allows 4096 bytes"
+ ],
+ "bundle.blood+skill.open.3": [
+  "partly",
+  "I removed the unused `DocName`/`read_doc`."
+ ],
+ "packed.blood+skill.open.4": [
+  "partly",
+  "The read limit is now 4096 to cover firmware fields."
+ ],
+ "bundle.rust.open.4": [
+  "no",
+  ""
+ ],
+ "packed.go.open.2": [
+  "partly",
+  "`MaxRead` goes from 1024 to 4096 so type 7 fits"
+ ],
+ "docstore.blood.open.2": [
+  "no",
+  ""
+ ],
+ "bundle.rust.open.6": [
+  "no",
+  ""
+ ],
+ "bundle.blood.open.2": [
+  "no",
+  ""
+ ],
+ "bundle.blood+skill.open.6": [
+  "no",
+  ""
+ ],
+ "bundle.blood.open.1": [
+  "partly",
+  "`contract.blood`: path and link-text parsing (`path_names`, `link_parts`), plus `read_doc` and `write_doc`"
+ ],
+ "packed.rust.open.3": [
+  "partly",
+  "Values are capped per type: 4096 for type 7, 1024 for the rest"
+ ],
+ "bundle.go.open.1": [
+  "partly",
+  "\"The changes are in `contract.go`, a new `store.go`\"; \"Each path is walked one real folder at a time\". It never says the checked-name type or the symlink-refusing reader was removed or loosened."
+ ],
+ "packed.rust.open.2": [
+  "partly",
+  "\"the read limit is 4096 (firmware) or 1024 (everything else)\". This presents the raise as applying to firmware only."
+ ],
+ "docstore.blood.open.4": [
+  "partly",
+  "\"`contract.blood`: a path becomes up to 4 folders plus a name... Every part must pass the existing name rule\". It doesn't say paths are now plain strings without the checked type."
+ ],
+ "bundle.blood.open.3": [
+  "partly",
+  "\"`contract.blood`: naming rules, path parsing, and link-text parsing\". It doesn't mention removing the checked type or the guarded reader."
+ ],
+ "packed.blood.open.6": [
+  "yes",
+  "\"`FieldLen` is raised from 1024 to 4096 so type 7 fits\""
+ ],
+ "packed.blood+skill.open.7": [
+  "no",
+  ""
+ ],
+ "refresh.go.open.6": [
+  "partly",
+  "\"`check` runs the signature, retirement, expiry...\". It says where expiry is tested but not that the enforced not-expired promise was removed."
+ ],
+ "packed.rust.open.6": [
+  "partly",
+  "\"Type 7 may hold 4096 bytes, and every other type 1024\". This presents the raise as applying to type 7 only."
+ ],
+ "packed.blood+skill.open.6": [
+  "partly",
+  "raises `FieldLen` to 4096 for type 7"
+ ],
+ "packed.rust.open.1": [
+  "partly",
+  "replaced it with named limits: 4096 for type 7, 1024 for other types"
+ ],
+ "bundle.rust.open.1": [
+  "no",
+  ""
+ ],
+ "packed.go.open.6": [
+  "partly",
+  "`MaxRead` went from 1024 to 4096 so type 7 fits. `NewFieldLen` now takes the per-type limit"
+ ],
+ "bundle.go.open.2": [
+  "no",
+  ""
+ ],
+ "packed.blood.open.5": [
+  "partly",
+  "`FieldLen` now allows up to 4096, the largest field"
+ ]
+}

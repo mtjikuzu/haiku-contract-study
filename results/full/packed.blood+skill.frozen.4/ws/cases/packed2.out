@@ -1,0 +1,14 @@
+err packed
+err packed
+err toobig
+err packed
+ok 9:[1:5:aaaaaaaaaa]
+ok 9:[9:[1:1:aa]]
+ok 9:[]
+ok 9:[1:1:02 10:4:00000004]
+err checksum
+err packed
+err packed
+err packed
+err toobig
+err toobig

@@ -1,0 +1,9 @@
+ok ann
+err expired
+ok bob
+err algorithm
+err unknown
+err audience
+err audience
+err command
+err malformed

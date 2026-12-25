@@ -1,0 +1,19 @@
+user ann acme editor
+user bob acme viewer
+user fay evil admin
+doc d acme ann
+session a ann 100
+session b bob 100
+session f fay 100
+group h evil
+group g1 acme
+join h g1
+delegate 1 ann h d write 50
+at 5 b write d
+group x evil
+join x fay
+delegate 2 ann x d read 50
+at 5 f read d
+at 5 f write d
+join g1 bob
+at 5 b write d

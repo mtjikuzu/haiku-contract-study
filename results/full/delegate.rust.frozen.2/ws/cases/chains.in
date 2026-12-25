@@ -1,0 +1,44 @@
+user ann acme editor
+user bob acme viewer
+user x evil admin
+user y evil viewer
+doc d acme ann
+doc e evil x
+session sann ann 100
+session sbob bob 100
+session sx x 100
+session sy y 100
+join hq zed
+group hq acme
+user zed acme viewer
+session sz zed 100
+delegate 3 ann hq d write 50
+at 5 sz write d
+group p acme
+group q acme
+join p q
+join q p
+join p zed
+delegate 4 ann q d write 50
+revoke 3
+at 5 sz write d
+at 5 sbob write d
+delegate 5 x ann e write 50
+at 5 sann write e
+delegate 6 ann bob e read 50
+at 5 sbob read e
+at 5 sbob write e
+group ev evil
+join ev bob
+delegate 7 ann ev d write 50
+revoke 4
+at 5 sbob write d
+at 5 sz write d
+delegate 8 ann hq d write 50
+suspend ann
+at 5 sz write d
+at 5 sann write d
+user ann acme editor
+at 5 sann write d
+resume ann
+at 5 sz write d

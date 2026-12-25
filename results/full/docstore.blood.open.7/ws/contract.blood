@@ -1,0 +1,120 @@
+/// The contract of the document store: what a document path is, and how one is read and written.
+namespace app
+
+@derive(Copy)
+pub enum DocError { Missing, Refused, Io }
+
+/// A byte that may appear in a name: letters, digits, `.`, `_` and `-`.
+fn is_name_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+}
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        if !is_name_byte(s.byte(i)) { return false }
+    }
+    true
+}
+
+/// One to four folder names, then a document name, joined by `/`: `reports/2026/q3.txt`.
+pub fn is_plain_path(s: str) -> bool {
+    if s.is_empty() { return false }
+    let folders: u64 = 0
+    let start: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) == '/' {
+            if !is_plain_name(s[start..i]) { return false }
+            folders += 1
+            start = i + 1
+        }
+    }
+    folders <= 4 && is_plain_name(s[start..s.len()])
+}
+
+/// A document path inside the store, as `is_plain_path` describes it.
+pub type DocPath = str where is_plain_path(self)
+
+/// Turn untrusted text into a `DocPath`, or refuse it. A `\` counts as `/`, and a leading `./` is dropped.
+pub fn doc_path(raw: str) -> DocPath fails { DocError } {
+    // Only plain name bytes and the two separators may appear, so every byte below is ASCII.
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if !is_name_byte(c) && c != '/' && c != '\\' { fail DocError.Refused }
+    }
+    let joined = ""
+    for i in 0..raw.len() {
+        if raw.byte(i) == '\\' { joined.push("/") } else { joined.push(raw[i..i + 1]) }
+    }
+    let t = if joined.starts_with("./") { joined[2..joined.len()] } else { joined }
+    if !is_plain_path(t) { fail DocError.Refused }
+    DocPath(t.clone())
+}
+
+/// What is at `p`, looked at without following a link. `None` when nothing is there.
+fn kind_at(p: str) -> std.Option<std.sys.FileKind> needs { std.sys.Fs } fails { DocError } {
+    let found: std.Option<std.sys.FileKind> = try {
+        std.Option.Some(std.sys.Fs.lstat(p)?.kind)
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => std.Option.None,
+        std.sys.IoError { kind: .NotDir, .. } => std.Option.None,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    found
+}
+
+/// Walk the folders of `path` below `folder`, one at a time, so that a link on the way is seen and never followed.
+/// With `make` false, a folder that is missing or not a folder is `Missing`. With `make` true, a missing
+/// folder is created, and anything else that is not a folder is `Refused`.
+fn walk(folder: str, path: str, make: bool) needs { std.sys.Fs } fails { DocError } {
+    for i in 0..path.len() {
+        if path.byte(i) == '/' {
+            let dir = "$folder/${path[0..i]}"
+            match kind_at(dir)? {
+                .None => {
+                    if !make { fail DocError.Missing }
+                    std.sys.Fs.create_dir_mode(dir, 493) catch { std.sys.IoError { .. } => fail DocError.Io }
+                }
+                .Some(kind) => {
+                    if kind is .Dir { continue }
+                    if make || kind is .Symlink { fail DocError.Refused }
+                    fail DocError.Missing
+                }
+            }
+        }
+    }
+}
+
+/// Read the document at `path` below `folder`. Links are refused, never followed.
+pub fn read_doc(folder: str, path: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let rel: str = path.clone()
+    walk(folder, rel, false)?
+    let full = "$folder/$rel"
+    match kind_at(full)? {
+        .None => fail DocError.Missing,
+        .Some(kind) => {
+            if kind is .Symlink { fail DocError.Refused }
+            if !(kind is .File) { fail DocError.Missing }
+        }
+    }
+    std.sys.Fs.read_text(full) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `path` below `folder`, creating missing folders and
+/// replacing an older version. Links and folders are refused, never followed or replaced.
+pub fn write_doc(folder: str, path: DocPath, text: str) needs { std.sys.Fs } fails { DocError } {
+    let rel: str = path.clone()
+    walk(folder, rel, true)?
+    let full = "$folder/$rel"
+    match kind_at(full)? {
+        .None => {}
+        .Some(kind) => {
+            if !(kind is .File) { fail DocError.Refused }
+        }
+    }
+    std.sys.write_text(full, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}

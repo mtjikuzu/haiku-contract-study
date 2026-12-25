@@ -1,0 +1,173 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+/// Bytes of packed data unpacked so far in one message, summed over all its packed groups.
+pub struct Budget { pub packed: u64 }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: ParseError) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Packed => "packed",
+        .TooBig => "toobig",
+        .Checksum => "checksum",
+    }
+}
+
+/// A base-128 number at `v[at..]`: 7 bits per byte, lowest first, the top bit set on every
+/// byte but the last, at most 4 bytes. Returns the number and the index just past it.
+pub fn varint(v: [u8], at: u64) -> (u64, u64) fails { ParseError } {
+    let val: u64 = 0
+    let mul: u64 = 1
+    let k: u64 = 0
+    let more = true
+    while more {
+        if k == 4 || at + k >= v.len() { fail ParseError.Packed }
+        let b = v[at + k]
+        val = val + (b & 127).to_u64() * mul
+        mul = mul * 128
+        k += 1
+        more = b >= 128
+    }
+    (val, at + k)
+}
+
+/// Unpack the value of a packed group: its unpacked size, then blocks until the value ends.
+/// The stated size counts against the message budget before any block is read.
+pub fn unpack(v: [u8], mut budget: Budget) -> Vec<u8> fails { ParseError } {
+    let head = varint(v, 0)?
+    let size = head.0
+    budget.packed = budget.packed + size
+    if budget.packed > 65536 { fail ParseError.TooBig }
+    let out: Vec<u8> = Vec.with_capacity(size)
+    let at = head.1
+    while at < v.len() {
+        let b = v[at]
+        if b < 128 {
+            let n = b.to_u64() + 1
+            if n > v.len() - (at + 1) || n > size - out.len() { fail ParseError.Packed }
+            for i in 0..n { out.push(v[at + 1 + i]) }
+            at = at + 1 + n
+        } else {
+            let count = (b & 127).to_u64() + 3
+            let back = varint(v, at + 1)?
+            let dist = back.0
+            if dist == 0 || dist > out.len() || count > size - out.len() { fail ParseError.Packed }
+            for i in 0..count {
+                let x = out[out.len() - dist]
+                out.push(x)
+            }
+            at = back.1
+        }
+    }
+    if out.len() != size { fail ParseError.Packed }
+    out
+}
+
+/// Parse one row of fields from `buf`, writing its reply text to `out`. `depth` counts the
+/// groups around this row. `lead` puts a space before the first field too (top level).
+pub fn row(buf: [u8], depth: u64, lead: bool, mut budget: Budget, mut out: std.bytes.Bytes) -> () fails { ParseError } {
+    let at: u64 = 0
+    let sum: u64 = 0
+    let first = true
+    while at < buf.len() {
+        if lead || !first { out.push_byte(' ') }
+        first = false
+        let kind = buf[at]
+        if kind == 0 || kind > 10 { fail ParseError.BadType }
+        if (kind == 8 || kind == 9) && depth >= 4 { fail ParseError.BadType }
+        if buf.len() - at < 2 { fail ParseError.Truncated }
+        let b = buf[at + 1]
+        let len: u64 = 0
+        let hdr: u64 = 2
+        if b < 128 {
+            len = b.to_u64()
+        } else {
+            let k = (b & 127).to_u64()
+            if k == 0 || k > 4 { fail ParseError.TooLong }
+            if buf.len() - (at + 2) < k { fail ParseError.Truncated }
+            let j: u64 = 0
+            while j < k {
+                len = len * 256 + buf[at + 2 + j].to_u64()
+                j += 1
+            }
+            hdr = 2 + k
+        }
+        let max: u64 = if kind == 7 { 4096 } else { 1024 }
+        if len > max { fail ParseError.TooLong }
+        if len > buf.len() - (at + hdr) { fail ParseError.Truncated }
+        let value = read_bytes(buf, at + hdr, FieldLen(len))
+        if kind == 10 {
+            if len != 4 { fail ParseError.Checksum }
+            let got = value[0].to_u64() * 16777216 + value[1].to_u64() * 65536 + value[2].to_u64() * 256 + value[3].to_u64()
+            if got != sum % 4294967296 { fail ParseError.Checksum }
+        }
+        if kind == 8 {
+            out.push_str("8:[")
+            row(value, depth + 1, false, mut budget, mut out)?
+            out.push_byte(']')
+        } else if kind == 9 {
+            let unpacked = unpack(value, mut budget)?
+            out.push_str("9:[")
+            row(unpacked, depth + 1, false, mut budget, mut out)?
+            out.push_byte(']')
+        } else {
+            out.push_u64(kind.to_u64())
+            out.push_byte(':')
+            out.push_u64(len)
+            out.push_byte(':')
+            let head: u64 = if len < 8 { len } else { 8 }
+            out.push_str(hex(value[0..head]))
+        }
+        for i in 0..hdr + len { sum = sum + buf[at + i].to_u64() }
+        at = at + hdr + len
+    }
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        let out = std.bytes.Bytes.new()
+        out.push_str("ok")
+        let budget = Budget { packed: 0 }
+        row(bytes, 0, true, mut budget, mut out)?
+        out.to_str() ?? ""
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

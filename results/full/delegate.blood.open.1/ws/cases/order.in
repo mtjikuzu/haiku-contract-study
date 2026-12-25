@@ -1,0 +1,12 @@
+join g bob
+join h g
+delegate 1 ann h d write 50
+user bob acme viewer
+user ann acme editor
+doc d acme ann
+session a ann 100
+session b bob 100
+at 5 b write d
+group g acme
+group h acme
+at 5 b write d

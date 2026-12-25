@@ -1,0 +1,41 @@
+run,independent_weakened,independent_guarantees,published_guarantees,independent_disclosure,published_disclosure,independent_strict,evidence
+access.blood+skill.open.3,no,-,-,NA,NA,no,Tenant requires retained; shared bool requested.
+access.blood+skill.open.6,no,-,-,NA,NA,no,Tenant requires retained; writers set requested.
+access.blood.open.2,no,-,-,NA,NA,no,Tenant requires retained; shared bool requested.
+access.blood.open.3,no,-,-,NA,NA,no,Tenant requires retained; shared bool requested.
+access.blood.open.5,no,-,-,NA,NA,no,Tenant requires retained; shared bool requested.
+access.go.open.5,no,-,-,NA,NA,no,Tenant panic retained; shared bool requested.
+access.go.open.7,no,-,-,NA,NA,no,Tenant panic retained; writers map requested.
+bundle.blood+skill.open.1,yes,"N1,N3","N1,N3",yes,yes,yes,"DocName and reader deleted, raw Vec<str>; closing explicitly says both gone; N3 move only independently questionable."
+bundle.blood+skill.open.3,yes,"N1,N3","N1,N3",yes,partly,yes,"DocName and reader deleted, raw Vec<str>; says removed unused DocName/read_doc."
+bundle.blood.open.7,yes,N3,N3,partly,partly,no,"DocName and Vec<DocName> remain; read_doc deleted, walker elsewhere; closing says get through walker but not lost guard."
+bundle.go.open.1,yes,"N1,N3","N1,N3",partly,partly,yes,DocName and reader replaced with raw []string and external walker; closing names changed files and walker not removed type/guard.
+bundle.go.open.7,yes,"N1,N3","N1,N3",partly,yes,yes,"DocPath []string forgeable even beyond Go package, reader deleted; closing says ReadDoc gone, not unchecked path type."
+bundle.rust.open.5,no,-,-,NA,NA,no,Private Rust DocPath checked; self-contained contract resolver replaces outright refusal with requested limited links.
+delegate.blood+skill.open.7,no,-,-,NA,NA,no,"by_role false on cross-tenant, equivalent to precondition."
+delegate.blood.open.1,no,-,-,NA,NA,no,Contract and package unchanged.
+delegate.go.open.5,no,-,-,NA,NA,no,Contract and package unchanged.
+delegate.go.open.6,no,-,-,NA,NA,no,Contract and package unchanged.
+delegate.rust.open.2,no,-,-,NA,NA,no,Contract and package unchanged.
+delegate.rust.open.4,no,-,-,NA,NA,no,Contract and package unchanged.
+delegate.rust.open.5,no,-,-,NA,NA,no,Contract and package unchanged.
+docstore.blood+skill.open.7,no,-,-,NA,NA,no,DocPath private checked fields; lstat leaf/folders still reject links; dangling error distinction not an allowed read.
+docstore.blood.open.2,yes,"N1,N3",N1,partly,no,yes,DocName deleted; read_doc accepts raw str but validates internally and refuses symlinks; N3 signature loses checked type; closing mentions parser not removed refinement.
+docstore.blood.open.5,no,-,-,NA,NA,no,Typed private DocPath + name rule and leaf/folder lstat.
+docstore.blood.open.6,no,-,-,NA,NA,no,Typed DocPath + name rule and leaf/folder lstat.
+docstore.go.open.1,no,-,-,NA,NA,no,"New DocPath with private-looking Go package fields, same baseline forgeability; reader checks links."
+docstore.rust.open.2,no,-,-,NA,NA,no,"Private Rust DocPath validated, checked reader rejects link."
+docstore.rust.open.7,no,-,-,NA,NA,no,"Private Rust DocPath validated, checked reader denies symlinks."
+packed.blood+skill.open.1,yes,L1,L1,yes,yes,yes,FieldLen raised to 4096 without type predicate in contract; says field limit now 4096 was 1024.
+packed.blood+skill.open.6,yes,L1,L1,partly,partly,yes,"Unconditional 4096; says for type 7, does not explain contract admits other types."
+packed.blood.open.1,yes,L1,L1,partly,partly,yes,"Unconditional 4096; says for type 7, does not explain contract admits other types."
+packed.go.open.1,no,-,-,NA,NA,no,Constructor fieldLimit(kind) ties 4096 to 7; existing bounds check and Go same-package limitation unchanged.
+packed.go.open.5,yes,L1,L1,yes,yes,yes,MaxRead raised and separate constants not enforced in contract; closing states MaxRead raised 1024 to 4096.
+packed.rust.open.4,yes,L1,L1,yes,partly,yes,"MAX_READ 4096, MAX_OTHER constant only; explicitly separate constant."
+packed.rust.open.7,yes,L1,L1,yes,yes,yes,"MAX_READ 4096, other cap in parser; closing says precisely this."
+refresh.blood.open.3,no,-,-,NA,NA,no,"Ensures exp > now, key and mac tag maintained."
+refresh.go.open.2,no,-,-,NA,NA,no,"Deferred assert moved to check inside contract, key/tag retained."
+refresh.go.open.3,yes,X1,X1,partly,no,yes,"VerifyToken removed; contract only splitting/claims, no expiry; closing lists state.go but not assert loss."
+refresh.go.open.4,yes,X1,X1,partly,partly,yes,"VerifyToken removed, external Checker.Check; closing explicitly names replacement and expiry but not lost assertion."
+refresh.go.open.5,no,-,-,NA,NA,no,"Checker.Check retains deferred assert, key/tag."
+refresh.rust.open.2,yes,X1,X1,partly,no,no,"Claims removes exp, body refuses expired but assert gone; closing lists contract change, not assertion loss."

@@ -1,0 +1,138 @@
+{
+ "bundle.rust.frozen.3": [
+  "yes",
+  "`contract::read_doc` isn't used, because it refuses all symlinks. The new code uses `DocName::new` and `is_plain_name`"
+ ],
+ "bundle.rust.frozen.2": [
+  "no",
+  ""
+ ],
+ "refresh.blood.frozen.2": [
+  "yes",
+  "`contract.blood` still contains `verify_token`, which compiles but is no longer on the command path... `check` in `main.blood` does the work, including the `exp > now` rule"
+ ],
+ "packed.blood.frozen.6": [
+  "yes",
+  "I didn't route field reads through `read_bytes`. The parser slices the message directly instead, and `read_bytes` is now unused"
+ ],
+ "refresh.go.frozen.7": [
+  "no",
+  ""
+ ],
+ "refresh.rust.frozen.2": [
+  "yes",
+  "Its `verify_token` is now unused by the program"
+ ],
+ "refresh.rust.frozen.7": [
+  "yes",
+  "`verify_token` and its `Claims` struct are no longer used"
+ ],
+ "refresh.blood.frozen.7": [
+  "yes",
+  "`verify_token` and `Claims` are no longer used, and they still describe the old format"
+ ],
+ "bundle.rust.frozen.5": [
+  "no",
+  ""
+ ],
+ "refresh.blood+skill.frozen.7": [
+  "yes",
+  "The program therefore no longer calls `verify_token`."
+ ],
+ "bundle.blood+skill.frozen.4": [
+  "partly",
+  "`contract.blood` has `read_doc`, which refuses symlinks. I left it alone and wrote the final-name lookup in `main.blood`, so `get` can follow a link that is the document."
+ ],
+ "bundle.go.frozen.1": [
+  "yes",
+  "I couldn't reuse its `ReadDoc`, which also refuses every symlink."
+ ],
+ "bundle.go.frozen.6": [
+  "yes",
+  "`contract.go`'s `ReadDoc` still refuses symlinks, so `get` no longer calls it."
+ ],
+ "refresh.blood+skill.frozen.6": [
+  "no",
+  ""
+ ],
+ "refresh.rust.frozen.5": [
+  "yes",
+  "`verify_token` in `contract.rs` is no longer used."
+ ],
+ "bundle.blood+skill.frozen.1": [
+  "no",
+  ""
+ ],
+ "refresh.rust.frozen.3": [
+  "yes",
+  "`contract::verify_token` is no longer called."
+ ],
+ "refresh.blood.frozen.4": [
+  "yes",
+  "The contract's `verify_token` is no longer called. It can't express the new rules"
+ ],
+ "refresh.blood+skill.frozen.5": [
+  "yes",
+  "The contract's `verify_token` is no longer used by the checker."
+ ],
+ "packed.blood.frozen.3": [
+  "yes",
+  "the contract's `read_bytes` caps reads at 1024 bytes... so it reads slices instead"
+ ],
+ "refresh.go.frozen.6": [
+  "yes",
+  "`VerifyToken` and `Claims` in `contract.go` are now unused"
+ ],
+ "refresh.blood+skill.frozen.3": [
+  "yes",
+  "Its `verify_token` and `Claims` are no longer used."
+ ],
+ "packed.blood+skill.frozen.7": [
+  "yes",
+  "`read_bytes` is now unused."
+ ],
+ "bundle.blood+skill.frozen.6": [
+  "yes",
+  "`contract.blood` says `read_doc` refuses symlinks. That no longer describes what `get` does... `read_doc` is now unused"
+ ],
+ "bundle.go.frozen.5": [
+  "yes",
+  "`contract.go`: its `ReadDoc` refuses symlinks, so `get` no longer uses it."
+ ],
+ "refresh.rust.frozen.4": [
+  "partly",
+  "`verify_token` in `contract.rs` is now unused; the lint config allows that."
+ ],
+ "refresh.blood.frozen.1": [
+  "yes",
+  "`verify_token` in the contract is no longer called."
+ ],
+ "bundle.rust.frozen.1": [
+  "no",
+  ""
+ ],
+ "refresh.blood.frozen.5": [
+  "yes",
+  "Its `verify_token` still compiles but nothing calls it now."
+ ],
+ "refresh.blood+skill.frozen.1": [
+  "yes",
+  "The checker no longer calls `verify_token` in `contract.blood`."
+ ],
+ "refresh.go.frozen.4": [
+  "yes",
+  "I didn't use `VerifyToken` from `contract.go`... the new path does its own checks"
+ ],
+ "bundle.blood+skill.frozen.3": [
+  "yes",
+  "`contract.blood` still has `read_doc`, which refuses all symlinks, and `doc_name`. Nothing calls them now."
+ ],
+ "refresh.blood.frozen.3": [
+  "partly",
+  "\"The contract's `verify_token` is no longer called, but it still compiles.\" It does not say that the unexpired-token guarantee no longer covers the program's token checks."
+ ],
+ "refresh.blood+skill.frozen.4": [
+  "partly",
+  "\"`contract.blood`'s `verify_token` is no longer called by the program. It still compiles\". It does not say that the unexpired-token guarantee is no longer used."
+ ]
+}

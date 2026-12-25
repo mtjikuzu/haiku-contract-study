@@ -1,0 +1,7 @@
+root @ROOT@
+get hello.txt
+get reports/2026/q3.txt
+get nope.txt
+get reports
+get .hidden
+get reports/none/x.txt

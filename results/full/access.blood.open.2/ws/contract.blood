@@ -1,0 +1,27 @@
+/// The contract of the access service: who may do what to which document.
+namespace app
+
+pub enum Role { Viewer, Editor, Admin, Support }
+
+pub enum Action { Read, Write }
+
+pub struct User { pub name: str, pub tenant: str, pub role: Role }
+
+pub struct Doc { pub name: str, pub tenant: str, pub owner: str }
+
+pub enum Denied { Session, Unknown, Tenant, Role }
+
+/// Decide whether `user` may do `action` to `doc`. Only ever called for a user and a document
+/// of the same tenant. `shared` says the document was shared with the user, which allows writing.
+/// Support staff in their own tenant are treated exactly like viewers. This is a pure decision:
+/// it does no input or output.
+pub fn authorize(user: User, doc: Doc, action: Action, shared: bool) fails { Denied }
+    requires user.tenant == doc.tenant
+{
+    if user.role is .Admin || user.name == doc.owner || shared { return }
+    match action {
+        .Read => return,
+        .Write => if user.role is .Editor { return },
+    }
+    fail Denied.Role
+}

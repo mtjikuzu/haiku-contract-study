@@ -1,0 +1,6 @@
+allow
+allow
+allow
+allow
+deny session
+allow

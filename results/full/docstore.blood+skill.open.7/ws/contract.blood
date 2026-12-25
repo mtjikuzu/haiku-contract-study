@@ -1,0 +1,100 @@
+/// The contract of the document store: what a document path is, and how one is read or written.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The name of one entry directly inside a folder.
+pub type DocName = str where is_plain_name(self)
+
+/// A checked document path: up to 4 folder names, then the document name.
+pub struct DocPath { folders: Vec<DocName>, leaf: DocName }
+
+/// Turn untrusted text into a `DocPath`, or refuse it.
+/// `\` reads as `/`, and one leading `./` is dropped. Every part must be a plain name.
+pub fn doc_path(raw: str) -> DocPath fails { DocError } {
+    let text = raw.replace("\\", "/")
+    let parts = text.split("/")
+    let first: u64 = if parts.len() > 1 && parts[0] == "." { 1 } else { 0 }
+    let count = parts.len() - first
+    if count < 1 || count > 5 { fail .Refused }
+    let folders: Vec<DocName> = Vec.new()
+    for i in first..(parts.len() - 1) {
+        folders.push(doc_name(parts[i])?)
+    }
+    DocPath { folders, leaf: doc_name(parts[parts.len() - 1])? }
+}
+
+fn doc_name(s: str) -> DocName fails { DocError } {
+    if !is_plain_name(s) { fail .Refused }
+    DocName(s.clone())
+}
+
+/// The folder `folders` names under `root`, joined with `/`.
+fn folder_dir(root: str, folders: Vec<DocName>) -> str {
+    let dir = root.clone()
+    for i in 0..folders.len() {
+        let part: str = folders[i].clone()
+        dir = "$dir/$part"
+    }
+    dir
+}
+
+/// Whether every folder of `p` exists under `root`. Each level is checked with `lstat`, so a link,
+/// or a plain file in a folder's place, is refused rather than followed. Returns false when a folder is absent.
+fn folders_exist(root: str, p: DocPath) -> bool needs { std.sys.Fs } fails { DocError } {
+    let dir = root.clone()
+    for i in 0..p.folders.len() {
+        let part: str = p.folders[i].clone()
+        dir = "$dir/$part"
+        let there = std.sys.Fs.exists(dir) catch { std.sys.IoError { .. } => fail .Io }
+        if !there { return false }
+        let st = std.sys.Fs.lstat(dir) catch { std.sys.IoError { .. } => fail .Io }
+        if !(st.kind is .Dir) { fail .Refused }
+    }
+    true
+}
+
+/// Read the document `p` under `root`. Links are refused; folders and absent files are missing.
+pub fn read_doc(root: str, p: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    if !folders_exist(root, p)? { fail .Missing }
+    let leaf: str = p.leaf.clone()
+    let path = "${folder_dir(root, p.folders)}/$leaf"
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail .Io }
+    if !there { fail .Missing }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail .Io }
+    if st.kind is .Symlink { fail .Refused }
+    if st.kind is .Dir { fail .Missing }
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail .Io,
+        std.Malformed { .. } => fail .Io,
+    }
+}
+
+/// Save `text` and a newline as the document `p` under `root`, creating missing folders and replacing
+/// an older file. A link, or a folder, where the document would go is refused and nothing is changed.
+pub fn write_doc(root: str, p: DocPath, text: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let folders_there = folders_exist(root, p)?
+    let dir = folder_dir(root, p.folders)
+    let leaf: str = p.leaf.clone()
+    let path = "$dir/$leaf"
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail .Io }
+    if there {
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail .Io }
+        if !(st.kind is .File) { fail .Refused }
+    }
+    if !folders_there {
+        std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => fail .Io }
+    }
+    std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail .Io }
+}

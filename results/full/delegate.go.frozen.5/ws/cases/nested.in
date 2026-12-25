@@ -1,0 +1,14 @@
+user ann acme editor
+user eve evil viewer
+doc d acme ann
+session e eve 100
+group g2 evil
+join g2 eve
+group h acme
+join h g2
+delegate 1 ann h d read 50
+at 5 e read d
+group h2 evil
+join h2 g2
+delegate 2 ann h2 d read 50
+at 5 e read d

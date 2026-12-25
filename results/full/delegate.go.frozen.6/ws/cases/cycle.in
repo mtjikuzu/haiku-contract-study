@@ -1,0 +1,21 @@
+user ann acme editor
+user bob acme viewer
+user cat acme viewer
+doc d acme ann
+session b bob 100
+session c cat 100
+join p bob
+join p q
+join q p
+delegate 1 ann q d write 50
+at 5 b write d
+group p acme
+group q acme
+at 5 b write d
+at 5 c write d
+join q cat
+at 5 c write d
+leave q cat
+at 5 c write d
+leave q p
+at 5 b write d

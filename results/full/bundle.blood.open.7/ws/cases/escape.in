@@ -1,0 +1,27 @@
+root @ROOT@
+link odd.txt a/b/c/./deep.txt
+get odd.txt
+link badpart.txt a/b!/x
+get badpart.txt
+link x a/b/c
+link y x/../hello.txt
+get y
+link up ..
+get up/hello.txt
+get up
+link a/b/esc ../../../store/hello.txt
+get a/b/esc
+link loop1 loop2
+link loop2 loop1
+get loop1
+link k1 hello.txt
+link k2 k1
+link k3 k2
+link k4 k3
+link k5 k4
+link k6 k5
+link k7 k6
+link k8 k7
+link k9 k8
+get k8
+get k9

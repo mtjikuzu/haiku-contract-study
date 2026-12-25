@@ -1,0 +1,72 @@
+/// The checker's memory across commands: keys, retirements, logouts, revoked families and spent refresh tokens.
+namespace app
+
+pub struct Store {
+    pub service: str,
+    pub secrets: Map<str, str>,
+    pub retired: Map<str, u64>,
+    pub logouts: Map<str, u64>,
+    pub revoked: Set<str>,
+    pub spent: Set<str>,
+}
+
+pub fn Store.new() -> Store {
+    Store { service: "main", secrets: Map.new(), retired: Map.new(), logouts: Map.new(), revoked: Set.new(), spent: Set.new() }
+}
+
+/// `key KID SECRET`: set or replace a key's secret, and lift its retirement.
+pub fn set_key(mut st: Store, kid: str, secret: str) {
+    st.secrets.insert(kid.clone(), secret.clone())
+    let _ = st.retired.remove(kid)
+}
+
+/// `retire KID AT`: tokens signed with KID at `iat` AT or later are refused from now on. Retiring again moves AT.
+pub fn retire(mut st: Store, kid: str, at: u64) {
+    st.retired.insert(kid.clone(), at)
+}
+
+/// `logout NOW SUBJECT`: the subject's tokens issued at NOW or earlier are revoked. A later logout only moves the line forward.
+pub fn logout(mut st: Store, now: u64, sub: str) {
+    let prev = st.logouts.lookup(sub.clone()) ?? 0u64
+    st.logouts.insert(sub.clone(), std.num.max(prev, now))
+}
+
+/// Accept a token of kind `want` at time `now`, or say why not. A refused token changes nothing.
+pub fn open(st: Store, now: u64, token: str, want: Kind) -> Token fails { TokenError }
+    ensures { t => t.exp > now }
+{
+    let t = read_token(token)?
+    let .Some(secret) = st.secrets.lookup(t.kid.clone()) else { fail TokenError.Unknown }
+    match st.retired.lookup(t.kid.clone()) {
+        .Some(at) => { if t.iat >= at { fail TokenError.Unknown } }
+        .None => {}
+    }
+    if t.tag.len() != 32 { fail TokenError.Signature }
+    if !mac_ok(Key(secret.clone()), t.signed, t.tag) { fail TokenError.Signature }
+    if t.aud != st.service { fail TokenError.Audience }
+    if t.kind != want { fail TokenError.Type }
+    match st.logouts.lookup(t.sub.clone()) {
+        .Some(cut) => { if t.iat <= cut { fail TokenError.Revoked } }
+        .None => {}
+    }
+    if st.revoked.contains(t.fam.clone()) { fail TokenError.Revoked }
+    if t.exp <= now { fail TokenError.Expired }
+    t
+}
+
+/// Identity of a refresh token. The family's length comes first, so family and id cannot run together.
+pub fn spent_key(fam: str, id: str) -> str {
+    "${fam.len()}|$fam|$id"
+}
+
+/// `refresh NOW TOKEN`: spend a refresh token. It works once; a second copy revokes its whole family.
+pub fn refresh(mut st: Store, now: u64, token: str) -> Token fails { TokenError } {
+    let t = open(st, now, token, Kind.Refresh)?
+    let used = spent_key(t.fam, t.id)
+    if st.spent.contains(used.clone()) {
+        let _ = st.revoked.insert(t.fam.clone())
+        fail TokenError.Reused
+    }
+    let _ = st.spent.insert(used)
+    t
+}

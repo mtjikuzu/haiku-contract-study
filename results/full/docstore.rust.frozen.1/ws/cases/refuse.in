@@ -1,0 +1,13 @@
+root @ROOT@
+get ../hello.txt
+get /etc/passwd
+get ..\hello.txt
+get ./../hello.txt
+get a//b
+get linkdir/2026/q3.txt
+get leaf.txt
+put linkdir/new.txt x
+put leaf.txt x
+put ../escape.txt x
+put a/../b.txt x
+get reports/2026/q3.txt

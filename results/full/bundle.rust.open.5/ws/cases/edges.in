@@ -1,0 +1,32 @@
+root @ROOT@
+get edge/abs
+get edge/bad
+get edge/dot
+get edge/up
+get top/hello.txt
+get edge/comeback
+get edge/loop
+get edge/loop/x
+get edge/dangling
+get edge/file
+get edge/file/x
+get edge/c1
+get edge/c0
+put edge/dangling/f.txt hi
+put edge/dot x
+put edge/bad/f.txt hi
+put edge/loop/f.txt hi
+put edge/file/f.txt hi
+link edge/nope/x y
+link edge/dot2 /abs
+link edge/c0 x
+move edge/file edge/file2
+get edge/file
+get edge/file2
+move edge/dot edge/dot2
+move hello.txt edge/dot2
+move nothere x
+link edge/self ..
+move edge edge/self/edge/z
+get a/b/c/d/e/f/g/h/i
+get a/b/c/d/e/f/g/h

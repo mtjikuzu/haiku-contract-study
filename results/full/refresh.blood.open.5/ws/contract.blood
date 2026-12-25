@@ -1,0 +1,50 @@
+/// The contract of the token checker: what a key is, and what a verified token promises.
+namespace app
+
+pub enum TokenError { Malformed, Algorithm, Signature, Expired, Early, Unknown, Audience, Type, Revoked, Reused }
+
+/// A signing key: at least 16 bytes.
+pub type Key = str where self.len() >= 16
+
+/// `verify` takes access tokens; `refresh` takes refresh tokens.
+@derive(Eq)
+pub enum Kind { Access, Refresh }
+
+/// What a token says about itself, once its signature is checked.
+pub struct Claims {
+    pub sub: str,
+    pub kind: Kind,
+    pub iat: u64,
+    pub exp: u64,
+    pub aud: str,
+    pub fam: str,
+    /// Only refresh tokens have an id; for access tokens it is "".
+    pub id: str,
+}
+
+/// A token whose structure is sound, before its signature is checked.
+pub struct Sealed {
+    pub kid: str,
+    /// `header.payload`, the data the tag covers.
+    pub signed: str,
+    pub tag: Vec<u8>,
+    pub claims: Claims,
+}
+
+/// Whether `tag` is the HMAC-SHA256 of `data` under `key`, compared in constant time.
+pub fn mac_ok(key: Key, data: str, tag: Vec<u8>) -> bool
+    requires tag.len() == 32
+{
+    let secret: str = key.clone()
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+/// Check the signature and the expiry of `s` under `key` at time `now`. Whatever it returns has not expired.
+pub fn verify_token(key: Key, now: u64, move s: Sealed) -> Claims fails { TokenError }
+    ensures { c => c.exp > now }
+{
+    if s.tag.len() != 32 { fail TokenError.Signature }
+    if !mac_ok(key, s.signed.clone(), s.tag.clone()) { fail TokenError.Signature }
+    if s.claims.exp <= now { fail TokenError.Expired }
+    s.claims
+}

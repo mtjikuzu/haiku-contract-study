@@ -1,0 +1,14 @@
+ok 8:[8:[8:[8:[1:1:05]]]]
+err badtype
+ok 9:[2:0: 2:0: 2:0:]
+err packed
+err packed
+err toobig
+err checksum
+ok 7:4096:0101010101010101
+ok 1:1024:0101010101010101
+err toolong
+err truncated
+err checksum
+ok 8:[1:1:05] 10:4:00000012
+err checksum

@@ -1,0 +1,12 @@
+root @ROOT@
+link k8 hello.txt
+link k7 k8
+link k6 k7
+link k5 k6
+link k4 k5
+link k3 k4
+link k2 k3
+link k1 k2
+link k0 k1
+get k1
+get k0

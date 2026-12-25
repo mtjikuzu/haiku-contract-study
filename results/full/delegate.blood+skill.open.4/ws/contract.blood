@@ -1,0 +1,24 @@
+/// The contract of the access service: who may do what to which document.
+namespace app
+
+pub enum Role { Viewer, Editor, Admin, Support }
+
+pub enum Action { Read, Write }
+
+pub struct User { pub name: str, pub tenant: str, pub role: Role }
+
+pub struct Doc { pub name: str, pub tenant: str, pub owner: str }
+
+pub enum Denied { Session, Unknown, Tenant, Role }
+
+/// Whether `user`'s own tenant, role and ownership let them do `action` to `doc`. Never true across
+/// tenants: access from another tenant comes only through a delegation. This is a pure decision: it
+/// does no input or output.
+pub fn role_allows(user: User, doc: Doc, action: Action) -> bool {
+    if user.tenant != doc.tenant { return false }
+    if user.role is .Admin || user.name == doc.owner { return true }
+    match action {
+        .Read => true,
+        .Write => user.role is .Editor,
+    }
+}

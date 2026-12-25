@@ -1,0 +1,16 @@
+root @ROOT@
+link esc ../../../etc
+get esc/x
+link abs /etc
+link bad a b
+get bad
+link up ../hello.txt
+get up
+put hello.txt/x 1
+move hello.txt/x y
+link loop loop2
+link loop2 loop
+get loop
+put loop t
+move a a/b/c/x
+get reports/2026/q3.txt/.

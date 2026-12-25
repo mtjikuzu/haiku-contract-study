@@ -1,0 +1,34 @@
+root @ROOT@
+link c1 c2
+link c2 c3
+link c3 c4
+link c4 c5
+link c5 c6
+link c6 c7
+link c7 c8
+link c8 hello.txt
+get c1
+link d1 d2
+link d2 d3
+link d3 d4
+link d4 d5
+link d5 d6
+link d6 d7
+link d7 d8
+link d8 d9
+link d9 hello.txt
+get d1
+get d9
+link self self
+get self
+link p q
+link q p
+get p
+put p x
+link up ..
+get up
+get up/hello.txt
+link ddd ../../..
+get ddd/hello.txt
+link abs /etc
+link empty

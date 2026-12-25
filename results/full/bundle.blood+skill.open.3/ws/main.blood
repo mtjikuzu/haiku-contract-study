@@ -1,0 +1,139 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Where the first space in `rest` is, or the length of `rest` when there is none.
+pub fn gap(rest: str) -> u64 {
+    rest.find(" ") ?? rest.len()
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let links: u64 = 0
+        let spot = locate(root, parse_path(raw)?, .Read, mut links)?
+        if !(spot.kind is .File) { fail DocError.Missing }
+        let text = read_file(phys(root, spot.dir, spot.name))?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let links: u64 = 0
+        let spot = locate(root, parse_path(raw)?, .Put, mut links)?
+        if !(spot.kind is .Missing | .File) { fail DocError.Refused }
+        std.sys.write_text(phys(root, spot.dir, spot.name), "$text\n") catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = parse_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let links: u64 = 0
+        let spot = locate(root, parts, .Entry, mut links)?
+        if !(spot.kind is .Missing) { fail DocError.Refused }
+        std.sys.Fs.symlink(target, phys(root, spot.dir, spot.name)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_doc(root: str, from_raw: str, to_raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_parts = parse_path(from_raw)?
+        let to_parts = parse_path(to_raw)?
+        let links: u64 = 0
+        let from = locate(root, from_parts, .Entry, mut links)?
+        if from.kind is .Missing { fail DocError.Missing }
+        let to = locate(root, to_parts, .Entry, mut links)?
+        if !(to.kind is .Missing) { fail DocError.Refused }
+        if from.kind is .Dir {
+            let folder = from.dir.clone()
+            folder.push(from.name.clone())
+            if within(to.dir, folder) { fail DocError.Refused }
+        }
+        std.sys.Fs.rename(phys(root, from.dir, from.name), phys(root, to.dir, to.name)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest = line[4..]
+            let at = gap(rest)
+            if at == rest.len() {
+                out.push("err command\n")
+            } else {
+                let reply = put(root, rest[0..at], rest[at + 1..])
+                out.push("$reply\n")
+            }
+        } else if line.starts_with("link ") {
+            let rest = line[5..]
+            let at = gap(rest)
+            if at == rest.len() {
+                out.push("err command\n")
+            } else {
+                let reply = link(root, rest[0..at], rest[at + 1..])
+                out.push("$reply\n")
+            }
+        } else if line.starts_with("move ") {
+            let rest = line[5..]
+            let at = gap(rest)
+            if at == rest.len() {
+                out.push("err command\n")
+            } else {
+                let reply = move_doc(root, rest[0..at], rest[at + 1..])
+                out.push("$reply\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

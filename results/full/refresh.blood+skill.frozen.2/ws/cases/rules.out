@@ -1,0 +1,35 @@
+err malformed
+err malformed
+err malformed
+err malformed
+err malformed
+err malformed
+err unknown
+err malformed
+ok ann
+ok ann
+ok ann
+err unknown
+err unknown
+ok ann
+err signature
+ok ann
+ok ann
+err audience
+ok ann f1
+err reused
+ok ann f3
+err signature
+err reused
+err revoked
+ok ann f2
+err revoked
+ok ann f4
+err revoked
+err command
+err command
+err command
+err command
+err command
+err command
+err malformed

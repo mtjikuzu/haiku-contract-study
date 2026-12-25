@@ -1,0 +1,11 @@
+root @ROOT@
+get reports\2026\q3.txt
+get ./reports/2026/q3.txt
+get .\reports\2026\q3.txt
+get a/b/c/d/deep.txt
+get a/b/c/d/e/deep.txt
+get reports
+get reports/
+put x/y/z/w/one/two.txt nope
+put notes/win\clients.txt from windows
+get notes/win/clients.txt

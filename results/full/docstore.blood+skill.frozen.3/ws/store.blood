@@ -1,0 +1,72 @@
+/// Folders: how a command's path becomes folders and a document name, how the folder that
+/// holds a document is reached without following a symlink, and how a document is saved.
+namespace app
+
+/// Accept `\` as `/` and drop one leading `./`.
+pub fn clean_path(raw: str) -> str {
+    let s = raw.replace("\\", "/")
+    if s.starts_with("./") { s[2..].clone() } else { s }
+}
+
+/// Split a path into up to 4 folders and a document name. Every part must be a plain name.
+pub fn parse_path(raw: str) -> (Vec<DocName>, DocName) fails { DocError } {
+    let parts = clean_path(raw).split("/")
+    let n = parts.len()
+    if n > 5 { fail DocError.Refused }
+    let folders: Vec<DocName> = Vec.new()
+    for i in 0..n - 1 {
+        folders.push(doc_name(parts[i].clone())?)
+    }
+    (folders, doc_name(parts[n - 1].clone())?)
+}
+
+/// The kind of the entry at `path` itself (a symlink is not followed), or `.None` if nothing is there.
+fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { DocError } {
+    try {
+        Option.Some(std.sys.Fs.lstat(path)?.kind)
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Option.None,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// The folder that holds a document, reached one folder at a time from `root`. A symlink, or
+/// anything else that is not a folder, is refused. With `create`, missing folders are made.
+fn folder_of(root: str, folders: Vec<DocName>, create: bool) -> str needs { std.sys.Fs } fails { DocError } {
+    let cur = root.clone()
+    for f in folders {
+        let leaf: str = f.clone()
+        let next = "$cur/$leaf"
+        match kind_at(next)? {
+            .None => {
+                if !create { fail DocError.Missing }
+                std.sys.Fs.create_dir_mode(next, 493u32) catch { std.sys.IoError { .. } => fail DocError.Io }
+            }
+            .Some(.Dir) => {}
+            .Some(_) => fail DocError.Refused,
+        }
+        cur = next
+    }
+    cur
+}
+
+/// The text of the document at `raw` under `root`.
+pub fn fetch_doc(root: str, raw: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let (folders, name) = parse_path(raw)?
+    let folder = folder_of(root, folders, false)?
+    read_doc(folder, name)?
+}
+
+/// Save `text` and a newline as the document at `raw` under `root`, replacing an older version.
+pub fn save_doc(root: str, raw: str, text: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let (folders, name) = parse_path(raw)?
+    let folder = folder_of(root, folders, true)?
+    let leaf: str = name.clone()
+    let path = "$folder/$leaf"
+    match kind_at(path)? {
+        .None => {}
+        .Some(.File) => {}
+        .Some(_) => fail DocError.Refused,
+    }
+    std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}

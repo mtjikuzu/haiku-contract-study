@@ -1,0 +1,7 @@
+root @ROOT@
+put ./x/y/z/w/deep.txt up here
+get x/y/z/w/deep.txt
+put x\y\new.txt first
+put x/y/new.txt second
+get x\y\new.txt
+get ./x/y/new.txt

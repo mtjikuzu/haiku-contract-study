@@ -1,0 +1,30 @@
+user ann acme editor
+user cat acme viewer
+doc d acme ann
+session a ann 100
+session c cat 100
+join k zed
+group k evil
+delegate 5 ann k d write 50
+user zed evil viewer
+session z zed 100
+at 5 z write d
+user zed acme viewer
+at 5 z write d
+user zed evil viewer
+at 5 z write d
+suspend zed
+at 5 z read d
+user zed evil viewer
+at 5 z read d
+user yy acme viewer
+session y yy 100
+delegate 6 zed yy d write 50
+at 5 y write d
+resume zed
+at 5 y write d
+at 5 y read d
+delegate 6 zed yy d read 50
+at 5 y write d
+at 5 y read d
+at 5 z read d

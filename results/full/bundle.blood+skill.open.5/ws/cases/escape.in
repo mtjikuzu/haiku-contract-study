@@ -1,0 +1,15 @@
+root @ROOT@
+link up ..
+get up/hello.txt
+get up
+put up/x.txt pwn
+link esc ../../../../etc/passwd
+get esc
+link abs /etc/passwd
+link reports/x ../../outside
+get reports/x
+move hello.txt ../x
+move nope hello.txt
+get hello.txt
+put hello.txt/x no
+move hello.txt .

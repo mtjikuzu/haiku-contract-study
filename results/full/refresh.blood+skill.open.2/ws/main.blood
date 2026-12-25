@@ -1,0 +1,151 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: TokenError) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Early => "early",
+        .Unknown => "unknown",
+        .Audience => "audience",
+        .Type => "type",
+        .Revoked => "revoked",
+        .Reused => "reused",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// A command's time argument, or None when it is not a number.
+pub fn stamp(s: str) -> Option<u64> {
+    let r = try number(s)
+    r.ok()
+}
+
+/// The key of a spent refresh token. The family's length comes first, so no two pairs can give the same key.
+pub fn spent_key(fam: str, id: u64) -> str {
+    "${fam.len()}:${fam}:$id"
+}
+
+/// Spend a refresh token: it works once per family and id. A token that is otherwise good and has been
+/// spent before means someone copied it, so its whole family is revoked. A refused token is not spent.
+pub fn spend(mut st: Store, now: u64, token: str) -> Claims fails { TokenError } {
+    let c = verify_token(st, now, token)?
+    let .Refresh { id } = c.kind else { fail TokenError.Type }
+    let key = spent_key(c.fam, id)
+    if st.used.contains(key) {
+        let _ = st.revoked.insert(c.fam.clone())
+        fail TokenError.Reused
+    }
+    let _ = st.used.insert(key)
+    c
+}
+
+/// Run one command and return its reply, or "" when it has none.
+pub fn apply(mut st: Store, line: str) -> str {
+    if line.is_empty() { return "" }
+    let w = line.split(" ")
+    if w.len() == 3 && w[0] == "key" && w[2].len() >= 16 {
+        let _ = st.keys.remove(w[1])
+        let _ = st.retired.remove(w[1])
+        let _ = st.keys.insert(w[1].clone(), w[2].clone())
+        return ""
+    }
+    if w.len() == 3 && w[0] == "retire" {
+        let .Some(at) = stamp(w[2]) else { return "err command" }
+        if st.keys.contains(w[1]) {
+            let _ = st.retired.remove(w[1])
+            let _ = st.retired.insert(w[1].clone(), at)
+        }
+        return ""
+    }
+    if w.len() == 2 && w[0] == "service" {
+        st.service = w[1].clone()
+        return ""
+    }
+    if w.len() == 3 && w[0] == "logout" {
+        let .Some(now) = stamp(w[1]) else { return "err command" }
+        let last = st.logouts.lookup(w[2]) ?? 0
+        let _ = st.logouts.remove(w[2])
+        let _ = st.logouts.insert(w[2].clone(), std.num.max(now, last))
+        return ""
+    }
+    if w.len() == 3 && (w[0] == "verify" || w[0] == "refresh") {
+        let reply = try {
+            let now = number(w[1])?
+            if w[0] == "verify" {
+                let c = verify_token(st, now, w[2])?
+                if c.kind is .Refresh { fail TokenError.Type }
+                "ok ${c.sub}"
+            } else {
+                let c = spend(mut st, now, w[2])?
+                "ok ${c.sub} ${c.fam}"
+            }
+        } catch {
+            e => "err ${reason(e)}",
+        }
+        return reply
+    }
+    "err command"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = Store {
+            service: "main",
+            keys: Map.new(),
+            retired: Map.new(),
+            logouts: Map.new(),
+            revoked: Set.new(),
+            used: Set.new(),
+        }
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = apply(mut st, line)
+            if reply.len() > 0 { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

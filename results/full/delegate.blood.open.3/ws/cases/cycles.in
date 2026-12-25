@@ -1,0 +1,30 @@
+join a b
+join b a
+group a acme
+group b acme
+join a bob
+user ann acme editor
+user bob acme viewer
+user cat acme viewer
+doc d acme ann
+session sa ann 100
+session sb bob 100
+session sc cat 100
+revoke nope
+leave nope nope
+delegate 1 bob cat d write 50
+delegate 2 cat bob d write 50
+at 5 sc write d
+at 5 sb write d
+delegate 3 ann a d write 20
+at 5 sb write d
+at 5 sc write d
+suspend bob
+at 5 sb read d
+at 5 sc write d
+user bob acme viewer
+at 5 sb read d
+resume bob
+at 5 sb write d
+at 25 sb write d
+at 25 sc read d

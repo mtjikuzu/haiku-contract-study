@@ -1,0 +1,31 @@
+err toolong
+err toolong
+err truncated
+ok 1:1:aa
+err toolong
+ok 7:1025:0909090909090909
+err toolong
+ok 8:[]
+err packed
+ok 9:[]
+err badtype
+err badtype
+err checksum
+err truncated
+ok 8:[] 10:4:00000008
+err checksum
+ok 8:[8:[8:[8:[1:0:]]]]
+err badtype
+err badtype
+ok 9:[1:10:7878787878787878]
+err packed
+err packed
+err packed
+err packed
+err packed
+err toobig
+err toobig
+ok 8:[9:[1:0:]]
+ok 10:4:00000000
+ok 9:[1:0:] 10:4:00000011
+ok 1:1:41 2:0: 8:[1:0:] 3:2:4243

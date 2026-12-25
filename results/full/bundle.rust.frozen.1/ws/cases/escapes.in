@@ -1,0 +1,18 @@
+root @ROOT@
+link a/up ../..
+get a/up/hello.txt
+link a/abs /hello.txt
+get a/abs
+link a/sp x y
+get a/sp
+link a/dang nowhere
+get a/dang
+put a/dang/f.txt x
+link a/self ../a
+move a a/self/x
+move a/self a/q
+get a/q/b/c/deep.txt
+get a/self/b/c/deep.txt
+get a/b/../hello.txt
+put a/b/c/deep.txt replaced
+get a/b/c/deep.txt

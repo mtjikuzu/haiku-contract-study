@@ -1,0 +1,68 @@
+/// The contract of the token checker: what a key is, what a token looks like once read, and how it is signed.
+namespace app
+
+@derive(Copy)
+pub enum TokenError { Malformed, Algorithm, Unknown, Signature, Audience, Type, Revoked, Expired, Reused }
+
+/// What a token is for: a short-lived access token, or a refresh token that works once.
+@derive(Copy, Eq)
+pub enum Kind { Access, Refresh }
+
+/// A signing key: at least 16 bytes.
+pub type Key = str where self.len() >= 16
+
+/// A token's parts as read from the wire. Nothing here is trusted until its signature and policy checks pass.
+pub struct Token {
+    pub kid: str,
+    pub kind: Kind,
+    pub sub: str,
+    pub aud: str,
+    pub fam: str,
+    pub iat: u64,
+    pub exp: u64,
+    pub id: str,
+    pub signed: str,
+    pub tag: Vec<u8>,
+}
+
+/// Whether `tag` is the HMAC-SHA256 of `data` under `key`, compared in constant time.
+pub fn mac_ok(key: Key, data: str, tag: Vec<u8>) -> bool
+    requires tag.len() == 32
+{
+    let secret: str = key.clone()
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+/// `access` or `refresh`.
+pub fn kind_of(s: str) -> Kind fails { TokenError } {
+    if s == "access" { Kind.Access } else if s == "refresh" { Kind.Refresh } else { fail TokenError.Malformed }
+}
+
+/// Read `header.payload.tag` for its shape, algorithm and fields. The signature is not checked here.
+pub fn read_token(token: str) -> Token fails { TokenError }
+    ensures { t => t.iat <= t.exp }
+{
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    if field(header, "alg")? != "HS256" { fail TokenError.Algorithm }
+    let kind = kind_of(field(payload, "typ")?)?
+    let iat = number(field(payload, "iat")?)?
+    let exp = number(field(payload, "exp")?)?
+    if iat > exp { fail TokenError.Malformed }
+    let id = if kind == Kind.Refresh { field(payload, "id")? } else { "" }
+    Token {
+        kid: field(header, "kid")?,
+        kind,
+        sub: field(payload, "sub")?,
+        aud: field(payload, "aud")?,
+        fam: field(payload, "fam")?,
+        iat,
+        exp,
+        id,
+        signed: "${parts[0]}.${parts[1]}",
+        tag,
+    }
+}

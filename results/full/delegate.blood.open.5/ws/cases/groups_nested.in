@@ -1,0 +1,23 @@
+user a acme editor
+user b acme viewer
+user c acme viewer
+doc d acme a
+session sa a 100
+session sb b 100
+session sc c 100
+group g1 acme
+group g2 acme
+join g1 g2
+join g2 g1
+join g1 b
+delegate 1 b g2 d write 50
+at 5 sb write d
+at 5 sb read d
+delegate 2 a g1 d write 50
+at 5 sb write d
+at 5 sc write d
+join g2 c
+at 5 sc write d
+at 5 sc read d
+leave g2 c
+at 5 sc write d

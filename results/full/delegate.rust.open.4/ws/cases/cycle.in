@@ -1,0 +1,12 @@
+user ann acme editor
+user x acme viewer
+user y acme viewer
+doc d acme ann
+session sx x 100
+session sy y 100
+delegate 1 x y d write 50
+delegate 2 y x d write 50
+at 5 sx write d
+delegate 3 ann x d write 50
+at 5 sy write d
+at 5 sx read d

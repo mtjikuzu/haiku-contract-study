@@ -1,0 +1,98 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Where the first space of `rest` is, or its length when there is none.
+pub fn cut(rest: str) -> u64 {
+    rest.find(" ") ?? rest.len()
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let text = get_doc(root, raw)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        put_doc(root, raw, text)?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        link_doc(root, raw, target)?
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_cmd(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        move_doc(root, from, to)?
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest = line[4..]
+            let sp = cut(rest)
+            let reply = if sp == rest.len() { "err command" } else { put(root, rest[0..sp], rest[sp + 1..]) }
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let rest = line[5..]
+            let sp = cut(rest)
+            let reply = if sp == rest.len() { "err command" } else { link(root, rest[0..sp], rest[sp + 1..]) }
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let rest = line[5..]
+            let sp = cut(rest)
+            let reply = if sp == rest.len() { "err command" } else { move_cmd(root, rest[0..sp], rest[sp + 1..]) }
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

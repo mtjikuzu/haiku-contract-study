@@ -1,0 +1,8 @@
+root @ROOT@
+link lf a
+move a lf/b/x
+move lf lf2
+get lf2/b/c/deep.txt
+get lf/b/c/deep.txt
+move lf2 a/lf3
+get a/lf3/b/c/deep.txt

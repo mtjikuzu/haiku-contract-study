@@ -1,0 +1,45 @@
+root @ROOT@
+get a//b
+get 1/2/3/4/5/6/7/8/9
+link loop1 loop2
+link loop2 loop1
+get loop1
+link out ../hello.txt
+get out
+link bad a//b
+get bad
+link abs /hello.txt
+link dot .
+get dot
+get dot/hello.txt
+link dang nowhere
+put dang/x.txt y
+get dang
+link ch1 ch2
+link ch2 ch3
+link ch3 ch4
+link ch4 ch5
+link ch5 ch6
+link ch6 ch7
+link ch7 ch8
+link ch8 hello.txt
+get ch1
+link ch0 ch1
+get ch0
+link sub2 reports/2026
+link via2 sub2/../../hello.txt
+get via2
+link mv1 hello.txt
+move mv1 mv2
+get mv2
+get mv1
+link toself reports
+move reports toself/inner
+move nothing nope/x
+put mv2 x
+link mv2 hello.txt
+link pl reports
+put pl/new/deep.txt zz
+get reports/new/deep.txt
+move reports/2026 toself/x
+get reports/x/q3.txt

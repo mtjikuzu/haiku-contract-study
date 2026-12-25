@@ -1,0 +1,135 @@
+/// The access service's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub struct Session { pub user: str, pub expires: u64 }
+
+/// `grants` maps a tenant to the time its support read grant ends. `shares` holds "DOC USER" keys
+/// for users that were given write access to a document by `share`.
+pub struct State {
+    pub users: Map<str, User>,
+    pub docs: Map<str, Doc>,
+    pub sessions: Map<str, Session>,
+    pub grants: Map<str, u64>,
+    pub shares: Map<str, bool>,
+}
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Denied) -> str {
+    match e {
+        .Session => "session",
+        .Unknown => "unknown",
+        .Tenant => "tenant",
+        .Role => "role",
+    }
+}
+
+pub fn role_of(s: str) -> Role fails { Denied } {
+    if s == "viewer" { return Role.Viewer }
+    if s == "editor" { return Role.Editor }
+    if s == "admin" { return Role.Admin }
+    if s == "support" { return Role.Support }
+    fail Denied.Unknown
+}
+
+/// The user behind session `sid` at time `now`. A session is over once `now` reaches `expires`.
+pub fn session_user(st: State, now: u64, sid: str) -> User fails { Denied } {
+    let .Some(s) = st.sessions.get_view(sid) else { fail Denied.Session }
+    if now >= s.expires { fail Denied.Session }
+    let .Some(u) = st.users.get_view(s.user) else { fail Denied.Session }
+    u.to_owned()
+}
+
+/// Whether tenant `tenant` has a support read grant that is still running at time `now`.
+pub fn grant_open(st: State, tenant: str, now: u64) -> bool {
+    let .Some(until) = st.grants.lookup(tenant) else { return false }
+    now < until
+}
+
+pub fn share_key(doc: str, user: str) -> str { "${doc} ${user}" }
+
+/// Decide one question. Returns true when the answer is allowed only by a support grant, so the
+/// reply must be audited. Otherwise it returns false, or fails with the reason for denying.
+pub fn decide(st: State, now: u64, sid: str, action: Action, doc_name: str) -> bool fails { Denied } {
+    let user = session_user(st, now, sid)?
+    let .Some(doc) = st.docs.get_view(doc_name) else { fail Denied.Unknown }
+    if user.tenant == doc.tenant {
+        if action is .Write && st.shares.contains(share_key(doc_name, user.name)) { return false }
+        authorize(user, doc, action)?
+        return false
+    }
+    if action is .Read && user.role is .Support && grant_open(st, doc.tenant, now) { return true }
+    fail Denied.Tenant
+}
+
+/// Whether `user` and `doc` belong to the same tenant, so that `share` may take effect.
+pub fn same_tenant(st: State, doc_name: str, user_name: str) -> bool {
+    let .Some(doc) = st.docs.get_view(doc_name) else { return false }
+    let .Some(user) = st.users.get_view(user_name) else { return false }
+    doc.tenant == user.tenant
+}
+
+/// One command. Returns the reply line, or an empty string when there is nothing to say.
+pub fn step(mut st: State, line: str) -> str fails { Denied, std.Malformed, std.Overflow } {
+    let w = line.split(" ")
+    if w.len() == 4 && w[0] == "user" {
+        st.users.insert(w[1].clone(), User { name: w[1].clone(), tenant: w[2].clone(), role: role_of(w[3])? })
+        return ""
+    }
+    if w.len() == 4 && w[0] == "doc" {
+        st.docs.insert(w[1].clone(), Doc { name: w[1].clone(), tenant: w[2].clone(), owner: w[3].clone() })
+        return ""
+    }
+    if w.len() == 4 && w[0] == "session" {
+        st.sessions.insert(w[1].clone(), Session { user: w[2].clone(), expires: std.num.parse_u64(w[3])? })
+        return ""
+    }
+    if w.len() == 3 && w[0] == "grant" {
+        st.grants.insert(w[1].clone(), std.num.parse_u64(w[2])?)
+        return ""
+    }
+    if w.len() == 3 && w[0] == "share" {
+        if same_tenant(st, w[1], w[2]) { st.shares.insert(share_key(w[1], w[2]), true) }
+        return ""
+    }
+    if w.len() == 5 && w[0] == "at" && (w[3] == "read" || w[3] == "write") {
+        let action = if w[3] == "read" { Action.Read } else { Action.Write }
+        let now = std.num.parse_u64(w[1])?
+        let audited = decide(st, now, w[2], action, w[4])?
+        if audited {
+            let who = session_user(st, now, w[2])?
+            return "audit ${who.name} ${w[4]}\nallow"
+        }
+        return "allow"
+    }
+    "err command"
+}
+
+pub fn run(input: str) -> str {
+    let st = State { users: Map.new(), docs: Map.new(), sessions: Map.new(), grants: Map.new(), shares: Map.new() }
+    let out = ""
+    for line in input.lines() {
+        if line.is_empty() { continue }
+        let reply = try { step(mut st, line)? } catch {
+            std.Malformed { .. } => "err command",
+            std.Overflow { .. } => "err command",
+            e => "deny ${reason(e)}",
+        }
+        if !reply.is_empty() { out.push("$reply\n") }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

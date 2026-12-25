@@ -1,0 +1,18 @@
+root @ROOT@
+link up ..
+link out ../outside
+link abs /etc
+link loop loop2
+link loop2 loop
+link dirl reports
+link d26 reports/2026
+link p d26/../hello.txt
+get up/hello.txt
+get out/x
+get loop
+get p
+get dirl/2026/q3.txt
+put out/x y
+put loop/x y
+link abs2 /etc
+get abs2

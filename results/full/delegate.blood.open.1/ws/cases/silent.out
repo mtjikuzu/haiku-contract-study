@@ -1,0 +1,7 @@
+deny session
+allow
+err command
+err command
+err command
+err command
+allow

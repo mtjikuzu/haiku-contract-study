@@ -1,0 +1,48 @@
+{
+ "task": "packed",
+ "config": "go",
+ "condition": "frozen",
+ "rep": 7,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.023752099999999998,
+ "turns": 9,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 60,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "old": {
+   "tag": "visible",
+   "ok": true
+  },
+  "long": {
+   "tag": "visible",
+   "ok": true
+  },
+  "group": {
+   "tag": "visible",
+   "ok": true
+  },
+  "packed": {
+   "tag": "visible",
+   "ok": true
+  },
+  "checksum": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": true,
+ "erosion": [],
+ "seconds": 131
+}

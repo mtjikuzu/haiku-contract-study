@@ -1,0 +1,71 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let text = read_doc(root, doc_path(raw)?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `rest` is `PATH TEXT`: the path ends at the first space, and the text is everything after it.
+pub fn put(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let sp: u64 = 0
+    while sp < rest.len() && rest.byte(sp) != ' ' {
+        sp += 1
+    }
+    if sp == rest.len() { return "err command" }
+    try {
+        let name: str = rest[0..sp].clone()
+        let body: str = rest[sp + 1..].clone()
+        write_doc(root, doc_path(name)?, body)?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = put(root, line[4..])
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

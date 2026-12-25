@@ -1,0 +1,21 @@
+/// The contract of the access service: who may do what to which document.
+namespace app
+
+pub enum Role { Viewer, Editor, Admin, Support }
+
+pub enum Action { Read, Write }
+
+pub struct User { pub name: str, pub tenant: str, pub role: Role }
+
+pub struct Doc { pub name: str, pub tenant: str, pub owner: str }
+
+pub enum Denied { Session, Unknown, Tenant, Role }
+
+/// What `user` may do to `doc` by their own role and ownership, as a level: 0 none, 1 read,
+/// 2 write (write covers read). Only the user's own tenant counts here; access handed over by
+/// others is added on top of this by the caller. This is a pure decision: no input or output.
+pub fn role_level(user: User, doc: Doc) -> u8 {
+    if user.tenant != doc.tenant { return 0 }
+    if user.role is .Admin || user.role is .Editor || user.name == doc.owner { return 2 }
+    1
+}

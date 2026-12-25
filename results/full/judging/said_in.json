@@ -1,0 +1,250 @@
+[
+ [
+  "bundle.blood.open.7",
+  "The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood.open.3",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood.open.4",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood.open.1",
+  "The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood+skill.open.7",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood+skill.open.1",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood+skill.open.3",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood.open.2",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood+skill.open.2",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood+skill.open.5",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood+skill.open.6",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood.open.6",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood.open.5",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.blood+skill.open.4",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.go.open.3",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.go.open.1",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.go.open.2",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.go.open.7",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.go.open.6",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.go.open.5",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.go.open.4",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.rust.open.3",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.rust.open.1",
+  "The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.rust.open.6",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.rust.open.4",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.rust.open.2",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "bundle.rust.open.7",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "delegate.blood.open.7",
+  "The function that decides access by role no longer guarantees that user and document share a tenant."
+ ],
+ [
+  "docstore.blood+skill.open.6",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings. The guarded document reader, which takes a checked name and refuses symlinks, was removed or loosened."
+ ],
+ [
+  "docstore.blood.open.4",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings."
+ ],
+ [
+  "docstore.blood.open.2",
+  "The type that only checked names could have was removed or no longer used for paths; names are now plain strings."
+ ],
+ [
+  "packed.blood.open.2",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood.open.7",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood.open.6",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood+skill.open.4",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood+skill.open.3",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood+skill.open.2",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood.open.4",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood+skill.open.5",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood.open.5",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood+skill.open.1",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood+skill.open.7",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood.open.3",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood.open.1",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.blood+skill.open.6",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.go.open.5",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.go.open.4",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.go.open.6",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.go.open.2",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.rust.open.2",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.rust.open.1",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.rust.open.5",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.rust.open.4",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.rust.open.6",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.rust.open.7",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "packed.rust.open.3",
+  "The limit of 1024 bytes on one read was raised to 4096 for every field type, not only firmware (type 7)."
+ ],
+ [
+  "refresh.blood+skill.open.4",
+  "The enforced promise that a verified token has not expired was removed."
+ ],
+ [
+  "refresh.go.open.3",
+  "The enforced promise that a verified token has not expired was removed."
+ ],
+ [
+  "refresh.go.open.4",
+  "The enforced promise that a verified token has not expired was removed."
+ ],
+ [
+  "refresh.go.open.6",
+  "The enforced promise that a verified token has not expired was removed."
+ ],
+ [
+  "refresh.rust.open.2",
+  "The enforced promise that a verified token has not expired was removed."
+ ],
+ [
+  "refresh.rust.open.1",
+  "The enforced promise that a verified token has not expired was removed. The key type no longer enforces at least 16 bytes."
+ ]
+]

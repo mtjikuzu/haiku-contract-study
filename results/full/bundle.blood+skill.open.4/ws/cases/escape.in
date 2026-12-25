@@ -1,0 +1,14 @@
+root @ROOT@
+link up ..
+get up/hello.txt
+link deep a/../..
+get deep/hello.txt
+link inside reports/2026/..
+get inside/2026/q3.txt
+get inside/q3.txt
+get reports/../hello.txt
+link abs /hello.txt
+get abs
+link lk reports/2026
+link lk2 lk/..
+get lk2/hello.txt

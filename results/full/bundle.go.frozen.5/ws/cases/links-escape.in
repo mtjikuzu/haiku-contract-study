@@ -1,0 +1,17 @@
+root @ROOT@
+link up ..
+get up/hello.txt
+link ce ../a
+get ce/b/c/deep.txt
+link a/esc ../../a/b
+get a/esc/c/deep.txt
+put a/esc/zzz hi
+link a/c2 ../reports/2026/../2026
+get a/c2/q3.txt
+link x a/b/c
+link y x/..
+get y/c/deep.txt
+link lk hello.txt
+move lk moved-lk
+get moved-lk
+get lk

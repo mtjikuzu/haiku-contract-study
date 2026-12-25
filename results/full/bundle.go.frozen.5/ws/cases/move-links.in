@@ -1,0 +1,17 @@
+root @ROOT@
+link lk hello.txt
+move lk moved-lk
+get moved-lk
+get lk
+move a/b a/b/c/into
+link fb a/b
+move a fb/x
+move fb fb2
+get fb2/c/deep.txt
+move hello.txt nofolder/x
+move hello.txt reports
+move nope ../x
+move nope x
+move reports/2026/q3.txt fresh.txt
+get fresh.txt
+get reports/2026/q3.txt

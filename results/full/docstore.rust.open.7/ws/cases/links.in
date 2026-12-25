@@ -1,0 +1,10 @@
+root @ROOT@
+get dirlink/2026/q3.txt
+get linked
+put dirlink/2026/new.txt x
+put linked y
+get reports/2026/q3.txt
+put reports/2026/q3.txt fresh
+get reports/2026/q3.txt
+put a/b/c/d/e/x.txt y
+get ../hello.txt

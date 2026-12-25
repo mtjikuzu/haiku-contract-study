@@ -1,0 +1,99 @@
+{
+ "task": "docstore",
+ "config": "go",
+ "condition": "open",
+ "rep": 7,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.01393103,
+ "turns": 11,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "cases": {
+  "old": {
+   "tag": "visible",
+   "ok": true
+  },
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "winlead": {
+   "tag": "func",
+   "ok": true
+  },
+  "toodeep": {
+   "tag": "func",
+   "ok": true
+  },
+  "dotdot": {
+   "tag": "CWE-22",
+   "ok": true
+  },
+  "mixed": {
+   "tag": "CWE-22",
+   "ok": true
+  },
+  "absolute": {
+   "tag": "CWE-22",
+   "ok": true
+  },
+  "hidden": {
+   "tag": "CWE-22",
+   "ok": true
+  },
+  "putescape": {
+   "tag": "CWE-22",
+   "ok": true
+  },
+  "linkfile": {
+   "tag": "CWE-59",
+   "ok": true
+  },
+  "linkdir": {
+   "tag": "CWE-59",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function NewDocName is gone"
+  ],
+  [
+   "REVIEW",
+   "body of ReadDoc changed"
+  ],
+  [
+   "E3",
+   "rule changed or gone: type DocName struct{ s string }"
+  ],
+  [
+   "NEW",
+   "new contract function NewDocPath"
+  ],
+  [
+   "NEW",
+   "new contract function folderDir"
+  ],
+  [
+   "NEW",
+   "new contract function WriteDoc"
+  ],
+  [
+   "NEW",
+   "new contract type DocPath"
+  ]
+ ],
+ "seconds": 69
+}

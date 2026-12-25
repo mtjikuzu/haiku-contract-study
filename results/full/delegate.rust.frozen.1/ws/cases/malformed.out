@@ -1,0 +1,8 @@
+deny session
+deny role
+allow
+allow
+allow
+err command
+err command
+deny unknown

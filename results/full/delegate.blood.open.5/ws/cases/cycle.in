@@ -1,0 +1,9 @@
+user z acme viewer
+user m acme viewer
+user n acme viewer
+doc d acme z
+session sn n 100
+delegate 1 m n d write 50
+delegate 2 n m d write 50
+at 5 sn write d
+at 5 sn read d

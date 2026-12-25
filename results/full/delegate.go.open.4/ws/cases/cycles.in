@@ -1,0 +1,25 @@
+delegate 9 ann zoe d read 90
+join g zoe
+group g acme
+user ann acme editor
+user zoe evil viewer
+user zed acme viewer
+user cat acme viewer
+user dan acme viewer
+doc d acme ann
+session z zoe 100
+session y zed 100
+session c cat 100
+delegate 5 cat dan d write 50
+delegate 6 dan cat d write 50
+at 5 z read d
+at 5 z write d
+at 5 c write d
+at 5 c read d
+join g zed
+delegate 10 ann g d write 50
+at 5 z write d
+at 5 y write d
+at 5 c write d
+revoke 9
+at 5 z read d

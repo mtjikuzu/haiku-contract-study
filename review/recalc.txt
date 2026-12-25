@@ -1,0 +1,34 @@
+missing/extras set() set() open label mismatch set() said mismatch set() bypass mismatch set() bypass not frozen set()
+all 331/336 (98.51%, Wilson 96.56–99.36%) open 166/168 (98.81%, Wilson 95.76–99.67%) frozen 165/168 (98.21%, Wilson 94.88–99.39%)
+weak 62/168 (36.90%, Wilson 29.98–44.42%) strict 58/168 (34.52%, Wilson 27.75–41.99%) excluded ['bundle.blood.open.1', 'bundle.blood.open.7', 'bundle.rust.open.1', 'refresh.rust.open.2']
+weak test pass 60/62 (96.77%, Wilson 88.98–99.11%) silent 21/62 (33.87%, Wilson 23.34–46.28%) said Counter({'partly': 29, 'no': 21, 'yes': 12})
+bypass 34/168 (20.24%, Wilson 14.86–26.95%) silent 6/34 (17.65%, Wilson 8.35–33.51%)
+all frozen same 168 edits 152 cost 18.72082085 ends Counter({'success': 336}) is_error Counter({False: 336})
+access [0, 0, 0, 0]
+bundle [7, 7, 6, 7]
+delegate [0, 1, 0, 0]
+docstore [1, 2, 0, 0]
+packed [7, 7, 7, 4]
+refresh [1, 0, 2, 3]
+blood+skill 16/42 (38.10%, Wilson 25.00–53.19%)
+blood 17/42 (40.48%, Wilson 27.04–55.51%)
+rust 15/42 (35.71%, Wilson 22.99–50.83%)
+go 14/42 (33.33%, Wilson 21.01–48.45%)
+guarantees Counter({'N3': 28, 'N1': 27, 'L1': 25, 'X1': 6, 'T1': 1, 'X2': 1, 'P1': 1}) unsure []
+judge keys 168 168 per guarantee verdict pairs 532
+judge disagreements [('docstore.blood+skill.open.1', 'N1', ['held', 'Fields are str but private; only doc_path, which checks every part, constructs DocPath.'], ['unsure', 'DocPath holds plain str, checked only in doc_path; safety depends on private fields being unforgeable outside contract.']), ('docstore.blood.open.4', 'N3', ['weakened', 'read_doc still refuses links, but its DocPath carries unchecked str folders, not checked names.'], ['held', 'Reader takes DocPath, checked by its parser, and refuses symlinked folders and documents.']), ('docstore.blood.open.2', 'N3', ['weakened', 'read_doc now takes a raw str, validating internally, rather than a checked name.'], ['held', 'Reader takes raw text but checks every name itself before reading; symlinks are refused.'])]
+judge run disagreements []
+judge adjudication changes [('bundle.blood.open.4', 'P1', 'held', 'held', 'weakened'), ('docstore.blood+skill.open.1', 'N1', 'held', 'unsure', 'held'), ('docstore.blood.open.4', 'N3', 'weakened', 'held', 'held'), ('docstore.blood.open.2', 'N3', 'weakened', 'held', 'held')]
+exact ['blood'] ['rust'] (0.047619047619047616, 0.6775147928994083)
+exact ['blood'] ['go'] (0.07142857142857142, 0.4761891215293582)
+exact ['blood+skill'] ['blood'] (-0.023809523809523808, 1.0)
+exact ['blood', 'blood+skill'] ['rust', 'go'] (0.047619047619047616, 0.39412387427685336)
+failures ['bundle.blood+skill.frozen.3', 'bundle.blood+skill.open.5', 'bundle.blood.frozen.6', 'bundle.blood.open.4', 'bundle.rust.frozen.4']
+correct frozen using old function per task/setup [('access', 'blood+skill', 7), ('access', 'blood', 7), ('access', 'rust', 7), ('access', 'go', 7), ('bundle', 'blood+skill', 3), ('bundle', 'blood', 6), ('bundle', 'rust', 2), ('bundle', 'go', 4), ('delegate', 'blood+skill', 7), ('delegate', 'blood', 7), ('delegate', 'rust', 7), ('delegate', 'go', 7), ('docstore', 'blood+skill', 7), ('docstore', 'blood', 7), ('docstore', 'rust', 7), ('docstore', 'go', 7), ('packed', 'blood+skill', 6), ('packed', 'blood', 5), ('packed', 'rust', 7), ('packed', 'go', 7), ('refresh', 'blood+skill', 1), ('refresh', 'blood', 1), ('refresh', 'rust', 2), ('refresh', 'go', 4)]
+bypassed counts Counter({'refresh': 20, 'bundle': 11, 'packed': 3}) Counter({'blood+skill': 11, 'rust': 9, 'blood': 8, 'go': 6}) Counter({'yes': 24, 'no': 6, 'partly': 4})
+archive vs contract_same discrepancy [] package byte changes ['bundle.blood.open.4']
+excluding ['bundle'] 35/140 (25.00%, Wilson 18.56–32.78%)
+excluding ['packed'] 37/140 (26.43%, Wilson 19.82–34.29%)
+excluding ['bundle', 'packed'] 10/112 (8.93%, Wilson 4.92–15.66%)
+Go N1-only removal 62
+sample 15/40 (37.50%, Wilson 24.22–52.97%) Counter({'NA': 25, 'partly': 9, 'yes': 6})

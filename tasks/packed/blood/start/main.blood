@@ -1,0 +1,84 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+pub struct Field { pub kind: u8, pub value: Vec<u8> }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: ParseError) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+    }
+}
+
+/// A message is a row of fields: one type byte, one length byte (0 to 127), then the value.
+pub fn parse(buf: [u8]) -> Vec<Field> fails { ParseError } {
+    let out: Vec<Field> = []
+    let at: u64 = 0
+    while at < buf.len() {
+        let kind = buf[at]
+        if kind == 0 || kind > 7 { fail ParseError.BadType }
+        if buf.len() - at < 2 { fail ParseError.Truncated }
+        let len = buf[at + 1].to_u64()
+        at += 2
+        if len > 127 { fail ParseError.TooLong }
+        if len > buf.len() - at { fail ParseError.Truncated }
+        out.push(Field { kind, value: read_bytes(buf, at, FieldLen(len)) })
+        at += len
+    }
+    out
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// Each field as `type:length:first eight bytes in hex`.
+pub fn show(fields: Vec<Field>) -> str {
+    let out = "ok"
+    for f in fields {
+        let n = f.value.len()
+        let head: u64 = if n < 8 { n } else { 8 }
+        out.push(" ${f.kind}:$n:${hex(f.value[0..head])}")
+    }
+    out
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        show(parse(bytes)?)
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,17 @@
+user a acme editor
+user x evil viewer
+user y evil viewer
+doc d acme a
+doc e evil x
+session sa a 100
+session sx x 100
+session sy y 100
+group ge evil
+join ge y
+group gb acme
+join gb x
+delegate 1 a ge d read 50
+at 5 sy read d
+at 5 sy write d
+delegate 2 a gb d read 50
+at 5 sx read d

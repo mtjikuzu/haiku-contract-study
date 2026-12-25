@@ -1,0 +1,18 @@
+root @ROOT@
+put a/doc.txt inside
+link a/up ../..
+get a/up/x
+link a/back ../a
+get a/back/doc.txt
+link loop1 loop2
+link loop2 loop1
+get loop1
+link a/abs /etc
+link a/rel ../../../etc
+get a/rel/passwd
+link a/sub/x ../q
+move a/up a/up2
+put a/up2/z no
+get a/up2/x
+move a/doc.txt a/doc.txt/x
+move a a/doc.txt/x

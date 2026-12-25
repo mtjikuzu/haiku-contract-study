@@ -1,0 +1,12 @@
+allow
+allow
+deny role
+deny role
+allow
+deny role
+allow
+deny role
+allow
+allow
+err command
+err command

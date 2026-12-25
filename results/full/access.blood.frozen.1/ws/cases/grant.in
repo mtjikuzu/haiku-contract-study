@@ -1,0 +1,26 @@
+user ann acme editor
+user bob acme viewer
+user sue helpco support
+user eve evil admin
+user sam helpco support
+user vic evil viewer
+doc d acme ann
+doc e evil eve
+doc h helpco zed
+session s sue 100
+session t sam 100
+session a ann 100
+session b bob 100
+session e eve 100
+session v vic 100
+at 5 s read d
+grant acme 50
+grant acme 10
+at 5 s read d
+at 20 s read d
+grant acme 50
+at 49 s read d
+at 50 s read d
+grant acme 90
+at 60 s write d
+at 60 s read e

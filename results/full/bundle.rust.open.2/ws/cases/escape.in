@@ -1,0 +1,19 @@
+root @ROOT@
+get out/work
+get abs/passwd
+get loop1/x
+get loop1
+get bad
+get a/b/c/deep.txt/x
+link up ..
+put up/x y
+link here .
+get here
+put here y
+link dangle nowhere
+put dangle/x y
+get dangle
+move dangle moved
+get moved
+link me a
+move a me/x

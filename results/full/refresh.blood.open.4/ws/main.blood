@@ -1,0 +1,129 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: TokenError) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Unknown => "unknown",
+        .Audience => "audience",
+        .Type => "type",
+        .Revoked => "revoked",
+        .Reused => "reused",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// Run one command line against the state. The result is the reply, or "" when there is none.
+pub fn command(mut st: State, line: str) -> str {
+    let w = line.split(" ")
+    if w.len() == 3 && w[0] == "key" {
+        if w[2].len() < 16 {
+            "err command"
+        } else {
+            st.keys.insert(w[1].clone(), w[2].clone())
+            let _ = st.retired.remove(w[1].clone())
+            ""
+        }
+    } else if w.len() == 3 && w[0] == "retire" {
+        try {
+            let at = number(w[2])?
+            if st.keys.contains(w[1]) { st.retired.insert(w[1].clone(), at) }
+            ""
+        } catch { e => "err ${reason(e)}" }
+    } else if w.len() == 2 && w[0] == "service" {
+        st.service = w[1].clone()
+        ""
+    } else if w.len() == 3 && w[0] == "logout" {
+        try {
+            let now = number(w[1])?
+            match st.logouts.lookup(w[2]) {
+                .Some(last) => { if last < now { st.logouts.insert(w[2].clone(), now) } }
+                .None => { st.logouts.insert(w[2].clone(), now) }
+            }
+            ""
+        } catch { e => "err ${reason(e)}" }
+    } else if w.len() == 3 && w[0] == "verify" {
+        try {
+            let c = open_token(st, number(w[1])?, w[2], false)?
+            "ok ${c.sub}"
+        } catch { e => "err ${reason(e)}" }
+    } else if w.len() == 3 && w[0] == "refresh" {
+        try {
+            let c = open_token(st, number(w[1])?, w[2], true)?
+            let slot = "${c.fam}/${c.id}"
+            if st.spent.contains(slot.clone()) {
+                let _ = st.dead.insert(c.fam.clone())
+                fail TokenError.Reused
+            }
+            let _ = st.spent.insert(slot)
+            "ok ${c.sub} ${c.fam}"
+        } catch { e => "err ${reason(e)}" }
+    } else if line.is_empty() {
+        ""
+    } else {
+        "err command"
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = State {
+            service: "main",
+            keys: Map.new(),
+            retired: Map.new(),
+            logouts: Map.new(),
+            spent: Set.new(),
+            dead: Set.new(),
+        }
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = command(mut st, line)
+            if !reply.is_empty() { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

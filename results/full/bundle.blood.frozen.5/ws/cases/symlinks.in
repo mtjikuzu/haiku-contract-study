@@ -1,0 +1,43 @@
+root @ROOT@
+put lk/seed.txt seed
+link lk/abs /etc
+link lk/escape ../..
+link lk/dangle nowhere.txt
+link lk/loop1 loop2
+link lk/loop2 loop1
+link lk/bad ../.hidden
+link lk/back ../reports/../hello.txt
+link lk/dl ../hello.txt/x
+link lk/dir ../reports
+link lk/c1 c2
+link lk/c2 c3
+link lk/c3 c4
+link lk/c4 c5
+link lk/c5 c6
+link lk/c6 c7
+link lk/c7 c8
+link lk/c8 c9
+link lk/c9 ../hello.txt
+get lk/escape/hello.txt
+get lk/dangle
+get lk/loop1
+get lk/bad
+get lk/back
+get lk/dl
+get lk/c1
+get lk/c2
+put lk/dangle/x x
+put lk/dangle x
+put lk/escape/x y
+put lk/dir/new.txt via dir
+get reports/new.txt
+put lk/dir/2027/q.txt q
+get reports/2027/q.txt
+link lk/hop ../hello.txt
+move lk/hop lk/hop2
+get lk/hop2
+move lk/dir lk/d2
+get lk/d2/new.txt
+move lk lk/inside
+move reports lk/dir/x
+move nothing lk

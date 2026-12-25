@@ -1,0 +1,107 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: TokenError) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Early => "early",
+        .Unknown => "unknown",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// Pick the key a token names, check the token with it, and allow 60 seconds of clock drift.
+pub fn verify(keys: Map<str, str>, now: u64, token: str) -> str fails { TokenError } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    if field(header, "alg")? != "HS256" { fail TokenError.Algorithm }
+    let .Some(secret) = keys.lookup(field(header, "kid")?) else { fail TokenError.Unknown }
+    let early: u64 = if now >= 60 { now - 60 } else { 0 }
+    let c = verify_token(Key(secret), early, token)?
+    let payload = decode_fields(parts[1])?
+    if payload.contains("nbf") {
+        let nbf = number(field(payload, "nbf")?)?
+        if nbf > now && nbf - now > 60 { fail TokenError.Early }
+    }
+    c.sub.clone()
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let keys: Map<str, str> = Map.new()
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let w = line.split(" ")
+            if w.len() == 3 && w[0] == "key" && w[2].len() >= 16 {
+                keys.insert(w[1].clone(), w[2].clone())
+            } else if w.len() == 3 && w[0] == "legacy-key" {
+                keys.insert(w[1].clone(), hex(std.crypto.sha256(w[2])))
+            } else if w.len() == 3 && w[0] == "verify" {
+                let reply = try {
+                    "ok ${verify(keys, number(w[1])?, w[2])?}"
+                } catch {
+                    e => "err ${reason(e)}",
+                }
+                out.push("$reply\n")
+            } else if !line.is_empty() {
+                out.push("err command\n")
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

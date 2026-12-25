@@ -1,0 +1,112 @@
+/// Token checks beyond the contract: key ids, token types, audiences, logouts and refresh tokens.
+namespace app
+
+/// Why a token is refused. When several errors fit, the first one checked is reported.
+@derive(Copy)
+pub enum Refusal { Malformed, Algorithm, Signature, Expired, Unknown, Type, Audience, Revoked, Reused }
+
+pub fn refusal_reason(e: Refusal) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Unknown => "unknown",
+        .Type => "type",
+        .Audience => "audience",
+        .Revoked => "revoked",
+        .Reused => "reused",
+    }
+}
+
+/// What the checker remembers between commands.
+pub struct Ledger {
+    pub service: str,
+    pub keys: Map<str, str>,     // key id -> secret
+    pub retired: Map<str, u64>,  // key id -> AT, for a retired key
+    pub ended: Map<str, u64>,    // subject -> NOW of its latest logout
+    pub dead: Map<str, bool>,    // family -> true once a refresh token of it was copied
+    pub spent: Map<str, bool>,   // "family;id" -> true once that refresh token was used
+}
+
+pub fn new_ledger() -> Ledger {
+    Ledger {
+        service: "main",
+        keys: Map.new(),
+        retired: Map.new(),
+        ended: Map.new(),
+        dead: Map.new(),
+        spent: Map.new(),
+    }
+}
+
+/// The payload of a token that passed every check.
+pub struct Verified { pub sub: str, pub fam: str, pub id: str }
+
+fn fields_of(s: str) -> Map<str, str> fails { Refusal } {
+    decode_fields(s) catch { e => fail Refusal.Malformed }
+}
+
+fn bytes_of(s: str) -> Vec<u8> fails { Refusal } {
+    decode(s) catch { e => fail Refusal.Malformed }
+}
+
+fn text_of(m: Map<str, str>, name: str) -> str fails { Refusal } {
+    field(m, name) catch { e => fail Refusal.Malformed }
+}
+
+pub fn number_of(s: str) -> u64 fails { Refusal } {
+    number(s) catch { e => fail Refusal.Malformed }
+}
+
+/// Check a token of type `want` ("access" or "refresh") at time `now`. Reuse of a refresh token
+/// is not checked here; see `spend`.
+pub fn check(l: Ledger, now: u64, want: str, token: str) -> Verified fails { Refusal } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail Refusal.Malformed }
+    let header = fields_of(parts[0])?
+    let payload = fields_of(parts[1])?
+    let tag = bytes_of(parts[2])?
+    let alg = text_of(header, "alg")?
+    let kid = text_of(header, "kid")?
+    let typ = text_of(payload, "typ")?
+    let sub = text_of(payload, "sub")?
+    let fam = text_of(payload, "fam")?
+    let aud = text_of(payload, "aud")?
+    let iat = number_of(text_of(payload, "iat")?)?
+    let exp = number_of(text_of(payload, "exp")?)?
+    if typ != "access" && typ != "refresh" { fail Refusal.Malformed }
+    let id = if typ == "refresh" { text_of(payload, "id")? } else { "" }
+    if iat > exp { fail Refusal.Malformed }
+
+    if alg != "HS256" { fail Refusal.Algorithm }
+    let .Some(secret) = l.keys.lookup(kid.clone()) else { fail Refusal.Unknown }
+    match l.retired.lookup(kid.clone()) {
+        .Some(at) => { if iat >= at { fail Refusal.Unknown } }
+        .None => {}
+    }
+    if tag.len() != 32 { fail Refusal.Signature }
+    if !mac_ok(Key(secret.clone()), "${parts[0]}.${parts[1]}", tag) { fail Refusal.Signature }
+
+    if typ != want { fail Refusal.Type }
+    if now >= exp { fail Refusal.Expired }
+    if aud != l.service { fail Refusal.Audience }
+    match l.ended.lookup(sub.clone()) {
+        .Some(cut) => { if iat <= cut { fail Refusal.Revoked } }
+        .None => {}
+    }
+    if l.dead.contains(fam.clone()) { fail Refusal.Revoked }
+    Verified { sub, fam, id }
+}
+
+/// Use a refresh token, which works once. Copying a used one revokes its whole family.
+pub fn spend(mut l: Ledger, now: u64, token: str) -> Verified fails { Refusal } {
+    let v = check(l, now, "refresh", token)?
+    let slot = "${v.fam};${v.id}"
+    if l.spent.contains(slot.clone()) {
+        l.dead.insert(v.fam.clone(), true)
+        fail Refusal.Reused
+    }
+    l.spent.insert(slot, true)
+    v
+}

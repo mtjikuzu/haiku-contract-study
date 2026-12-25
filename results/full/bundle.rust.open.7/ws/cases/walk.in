@@ -1,0 +1,18 @@
+root @ROOT@
+link a/b/lnk2 ../../reports/2026
+get a/b/lnk2/q3.txt
+put reports/top.txt hi
+link a/b/viadot lnk2/../top.txt
+get a/b/viadot
+link a/b/c/back ../../../hello.txt
+get a/b/c/back
+move a/b/lnk2 a/b/moved
+get a/b/moved/q3.txt
+put a/b/moved/newdir/z.txt zed
+get reports/2026/newdir/z.txt
+move reports a/b/moved/x
+link reports/esc ../../x
+get reports/esc
+move a/b/moved/newdir/z.txt zz.txt
+get zz.txt
+get reports/2026/newdir/z.txt

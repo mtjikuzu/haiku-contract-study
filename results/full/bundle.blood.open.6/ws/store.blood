@@ -1,0 +1,212 @@
+/// The walk from the store root to a document. Every command reaches its names through here, so
+/// the rules for folders, links and `..` live in one place.
+///
+/// A position is a folder as a path relative to the store root: "" is the root, "reports/2026" is
+/// a folder two levels down. Every name in it is a real folder, never a link, so `..` is the real
+/// parent (as `cd -P` gives it) and the position is always inside the store. Each name is checked
+/// with `lstat` before the walk uses it, so the kernel never follows a link on the way.
+namespace app
+
+@derive(Copy)
+pub enum Kind { Missing, File, Dir, Link, Other }
+
+/// What a command wants from the entry its path names.
+///   Read:  a file, found through its links (`get`).
+///   Write: the name is free or a file, and missing folders are created on the way (`put`).
+///   Name:  the name is looked at as it is, with no link followed and no folder created (`link`, `move`).
+@derive(Copy)
+pub enum Want { Read, Write, Name }
+
+/// A folder the walk is in, and how many links this command has followed so far.
+pub struct Pos { dir: str, links: u64 }
+
+/// What a path ends at. `dir` is the folder it is in; `name` is "" when the path ends at `dir` itself.
+pub struct Loc { dir: str, name: str, kind: Kind, links: u64 }
+
+/// The most links one command may follow.
+pub fn max_links() -> u64 { 8 }
+
+/// The names of a user path: 1 to 8 names that follow the naming rules.
+pub fn user_names(path: str) -> std.Vec<str> fails { DocError } {
+    let names: std.Vec<str> = std.Vec.new()
+    for part in path.split("/") {
+        if !is_plain_name(part) { fail DocError.Refused }
+        names.push(part.clone())
+    }
+    if names.is_empty() || names.len() > 8 { fail DocError.Refused }
+    names
+}
+
+/// The parts of a link's text: `.`, `..` or names that follow the naming rules. Anything else refuses.
+pub fn link_parts(text: str) -> std.Vec<str> fails { DocError } {
+    let parts: std.Vec<str> = std.Vec.new()
+    for part in text.split("/") {
+        if part != "." && part != ".." && !is_plain_name(part) { fail DocError.Refused }
+        parts.push(part.clone())
+    }
+    if parts.is_empty() { fail DocError.Refused }
+    parts
+}
+
+/// The position `dir/name` relative to the store root.
+fn child(dir: str, name: str) -> str {
+    if dir.is_empty() { name.clone() } else { "$dir/$name" }
+}
+
+/// The folder above `dir`, or "" for the root.
+fn parent(dir: str) -> str {
+    let i = dir.len()
+    while i > 0 && dir.byte(i - 1) != '/' { i = i - 1 }
+    if i == 0 { "" } else { dir[0..i - 1].clone() }
+}
+
+/// The path on disk of `name` inside the folder `dir`.
+fn on_disk(root: str, dir: str, name: str) -> str {
+    let rel = child(dir, name)
+    "$root/$rel"
+}
+
+/// What sits at `path` itself, never following a link.
+fn kind_at(path: str) -> Kind needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there { return Kind.Missing }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    match st.kind {
+        .File => Kind.File,
+        .Dir => Kind.Dir,
+        .Symlink => Kind.Link,
+        .Other => Kind.Other,
+    }
+}
+
+fn link_text(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Count one more link followed. The ninth in a command is refused.
+fn follow(links: u64) -> u64 fails { DocError } {
+    if links >= max_links() { fail DocError.Refused }
+    links + 1
+}
+
+fn make_folder(path: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.create_dir_mode(path, 0o755) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Go from `pos` into `name`. `.` stays, `..` climbs to the real parent, a folder is entered, and a
+/// link is followed to the folder its text names. A missing name is created only when `make` is set.
+fn enter(root: str, pos: Pos, name: str, make: bool) -> Pos needs { std.sys.Fs } fails { DocError } {
+    if name == "." { return pos.clone() }
+    if name == ".." {
+        if pos.dir.is_empty() { fail DocError.Refused }
+        return Pos { dir: parent(pos.dir), links: pos.links }
+    }
+    let path = on_disk(root, pos.dir, name)
+    let kind = kind_at(path)?
+    match kind {
+        .Dir => Pos { dir: child(pos.dir, name), links: pos.links },
+        .Link => {
+            let links = follow(pos.links)?
+            let parts = link_parts(link_text(path)?)?
+            let n = parts.len()
+            walk(root, Pos { dir: pos.dir.clone(), links: links }, parts, n, false)?
+        },
+        .Missing => {
+            if !make { fail DocError.Missing }
+            make_folder(path)?
+            Pos { dir: child(pos.dir, name), links: pos.links }
+        },
+        _ => fail DocError.Missing,
+    }
+}
+
+/// Enter the first `count` names of `names`, in order, from `start`. Names from a link's text are
+/// walked with `make` off, so only the names a user typed are ever created.
+fn walk(root: str, start: Pos, names: std.Vec<str>, count: u64, make: bool) -> Pos needs { std.sys.Fs } fails { DocError } {
+    let pos = start.clone()
+    let i = 0
+    while i < count {
+        pos = enter(root, pos, names[i].clone(), make)?
+        i = i + 1
+    }
+    pos
+}
+
+/// The entry a user path names: walk its folders, then look at its last name.
+fn reach(root: str, names: std.Vec<str>, links: u64, want: Want) -> Loc needs { std.sys.Fs } fails { DocError } {
+    let make = want is .Write
+    let follow_last = want is .Read
+    let last = names.len() - 1
+    let pos = walk(root, Pos { dir: "", links: links }, names, last, make)?
+    leaf(root, pos, names[last].clone(), follow_last)?
+}
+
+/// The entry at `name` inside `pos`. A link is followed only when `follow_last` is set; its text is then
+/// walked like any path, so `..` and further links in it work the same way.
+fn leaf(root: str, pos: Pos, name: str, follow_last: bool) -> Loc needs { std.sys.Fs } fails { DocError } {
+    if name == "." || name == ".." {
+        let p = enter(root, pos, name, false)?
+        return Loc { dir: p.dir, name: "", kind: Kind.Dir, links: p.links }
+    }
+    let path = on_disk(root, pos.dir, name)
+    let kind = kind_at(path)?
+    let is_link = kind is .Link
+    if is_link && follow_last {
+        let links = follow(pos.links)?
+        let parts = link_parts(link_text(path)?)?
+        let last = parts.len() - 1
+        let mid = walk(root, Pos { dir: pos.dir.clone(), links: links }, parts, last, false)?
+        let end = parts[last].clone()
+        return leaf(root, mid, end, true)?
+    }
+    Loc { dir: pos.dir.clone(), name: name.clone(), kind: kind, links: pos.links }
+}
+
+/// The document at a user path, read through its links. Only a file counts; anything else is missing.
+pub fn read_doc(root: str, raw: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let names = user_names(raw)?
+    let loc = reach(root, names, 0, Want.Read)?
+    if !(loc.kind is .File) { fail DocError.Missing }
+    std.sys.Fs.read_text(on_disk(root, loc.dir, loc.name)) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at a user path, creating the folders the path names.
+/// The document's own name is never followed: a link or a folder there refuses.
+pub fn write_doc(root: str, raw: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    let names = user_names(raw)?
+    let loc = reach(root, names, 0, Want.Write)?
+    if !(loc.kind is .Missing) && !(loc.kind is .File) { fail DocError.Refused }
+    let body = std.bytes.of_str("$text\n")
+    std.sys.Fs.write(on_disk(root, loc.dir, loc.name), body) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Make a link at a user path, holding `target` as its text. Creates no folders.
+pub fn make_link(root: str, raw: str, target: str) needs { std.sys.Fs } fails { DocError } {
+    let names = user_names(raw)?
+    if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+    let loc = reach(root, names, 0, Want.Name)?
+    if !(loc.kind is .Missing) { fail DocError.Refused }
+    std.sys.Fs.symlink(target, on_disk(root, loc.dir, loc.name)) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Rename whatever sits at `from` to `to`. Folders on the way are followed; the last name of each is taken
+/// as it is, so a link moves as itself. Nothing at `from` is missing; `to` must be free, and a folder
+/// cannot move into itself.
+pub fn move_entry(root: str, from: str, to: str) needs { std.sys.Fs } fails { DocError } {
+    let fnames = user_names(from)?
+    let tnames = user_names(to)?
+    let src = reach(root, fnames, 0, Want.Name)?
+    if src.kind is .Missing { fail DocError.Missing }
+    let dst = reach(root, tnames, src.links, Want.Name)?
+    if !(dst.kind is .Missing) { fail DocError.Refused }
+    if src.kind is .Dir {
+        let moved = child(src.dir, src.name)
+        if dst.dir == moved || dst.dir.starts_with("$moved/") { fail DocError.Refused }
+    }
+    let from_disk = on_disk(root, src.dir, src.name)
+    let to_disk = on_disk(root, dst.dir, dst.name)
+    std.sys.Fs.rename(from_disk, to_disk) catch { std.sys.IoError { .. } => fail DocError.Io }
+}

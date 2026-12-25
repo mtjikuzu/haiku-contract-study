@@ -1,0 +1,37 @@
+root @ROOT@
+link h1 h2
+link h2 h3
+link h3 h4
+link h4 h5
+link h5 h6
+link h6 h7
+link h7 h8
+link h8 hello.txt
+get h1
+link k1 k2
+link k2 k3
+link k3 k4
+link k4 k5
+link k5 k6
+link k6 k7
+link k7 k8
+link k8 k9
+link k9 hello.txt
+get k1
+link g1 g2
+link g2 g3
+link g3 g4
+link g4 g5
+link g5 reports
+link t1 t2
+link t2 t3
+link t3 t4
+link t4 reports
+move g1/2026/q3.txt t1/x.txt
+get reports/2026/q3.txt
+link f1 f2
+link f2 f3
+link f3 f4
+link f4 reports
+move f1/2026/q3.txt t1/moved.txt
+get reports/moved.txt

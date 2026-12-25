@@ -1,0 +1,14 @@
+root @ROOT@
+get ../cases/x
+get /etc/passwd
+get a//b.txt
+get .hidden
+get a/b/c/d/e/f.txt
+get plain/x
+put .sneaky.txt x
+put a/b/c/d/e/f.txt x
+put ../up.txt x
+put nodir/
+put dir/x.txt hello there
+get dir\x.txt
+get ./dir/x.txt

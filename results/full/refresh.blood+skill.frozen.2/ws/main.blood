@@ -1,0 +1,199 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+/// The refusals the contract's `TokenError` cannot express.
+pub enum Refusal { WrongType, Audience, Revoked, Reused }
+
+/// A token that passed every check. `id` is empty for access tokens.
+pub struct Good { sub: str, fam: str, id: str }
+
+/// Everything the commands change. Keys, logouts and refresh state live here for one run.
+pub struct Store {
+    secrets: Map<str, str>,
+    retired: Map<str, u64>,
+    cutoffs: Map<str, u64>,
+    revoked: Set<str>,
+    used: Set<str>,
+    service: str,
+}
+
+pub fn Store.new() -> Store {
+    Store {
+        secrets: Map.new(),
+        retired: Map.new(),
+        cutoffs: Map.new(),
+        revoked: Set.new(),
+        used: Set.new(),
+        service: "main",
+    }
+}
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// Checks everything except the one-time use of a refresh token. Reads `st` only.
+pub fn check_token(st: Store, now: u64, token: str, want: str) -> Good fails { TokenError, Refusal } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let kid = field(header, "kid")?
+    let iat = number(field(payload, "iat")?)?
+    let exp = number(field(payload, "exp")?)?
+    if iat > exp { fail TokenError.Malformed }
+    let .Some(secret) = st.secrets.lookup(kid) else { fail TokenError.Unknown }
+    if st.retired.lookup(kid) is .Some(at) {
+        if iat >= at { fail TokenError.Unknown }
+    }
+    let claims = verify_token(Key(secret), now, token)?
+    let typ = field(payload, "typ")?
+    if typ != "access" && typ != "refresh" { fail TokenError.Malformed }
+    if typ != want { fail Refusal.WrongType }
+    if field(payload, "aud")? != st.service { fail Refusal.Audience }
+    let fam = field(payload, "fam")?
+    let id = if want == "refresh" { field(payload, "id")? } else { "" }
+    if st.cutoffs.lookup(claims.sub) is .Some(cut) {
+        if iat <= cut { fail Refusal.Revoked }
+    }
+    if st.revoked.contains(fam) { fail Refusal.Revoked }
+    Good { sub: claims.sub, fam, id }
+}
+
+/// Spends a refresh token. The first use succeeds; a second use revokes its whole family.
+pub fn redeem(mut st: Store, now: u64, token: str) -> Good fails { TokenError, Refusal } {
+    let g = check_token(st, now, token, "refresh")?
+    let key = "${g.fam};${g.id}"
+    if st.used.contains(key) {
+        let _ = st.revoked.insert(g.fam.clone())
+        fail Refusal.Reused
+    }
+    let _ = st.used.insert(key)
+    g
+}
+
+/// A time argument of a command, or nothing if it is not a number.
+pub fn time(s: str) -> Option<u64> {
+    let r = try number(s)
+    r.ok()
+}
+
+/// The reply to one command line; `""` when the command has no reply.
+pub fn answer(mut st: Store, line: str) -> str {
+    let w = line.split(" ")
+    if w.len() == 3 && w[0] == "key" {
+        if w[1].is_empty() || w[2].len() < 16 { return "err command" }
+        let _ = st.secrets.insert(w[1].clone(), w[2].clone())
+        let _ = st.retired.remove(w[1])
+        return ""
+    }
+    if w.len() == 3 && w[0] == "retire" {
+        let .Some(at) = time(w[2]) else { return "err command" }
+        if st.secrets.contains(w[1]) {
+            let _ = st.retired.insert(w[1].clone(), at)
+        }
+        return ""
+    }
+    if w.len() == 3 && w[0] == "logout" {
+        let .Some(now) = time(w[1]) else { return "err command" }
+        let keep = match st.cutoffs.lookup(w[2]) {
+            .Some(old) => old >= now,
+            .None => false,
+        }
+        if !keep {
+            let _ = st.cutoffs.insert(w[2].clone(), now)
+        }
+        return ""
+    }
+    if w.len() == 2 && w[0] == "service" {
+        if w[1].is_empty() { return "err command" }
+        st.service = w[1].clone()
+        return ""
+    }
+    if w.len() == 3 && w[0] == "verify" {
+        return try {
+            let g = check_token(st, number(w[1])?, w[2], "access")?
+            "ok ${g.sub}"
+        } catch {
+            TokenError.Malformed => "err malformed",
+            TokenError.Algorithm => "err algorithm",
+            TokenError.Signature => "err signature",
+            TokenError.Expired => "err expired",
+            TokenError.Early => "err early",
+            TokenError.Unknown => "err unknown",
+            Refusal.WrongType => "err type",
+            Refusal.Audience => "err audience",
+            Refusal.Revoked => "err revoked",
+            Refusal.Reused => "err reused",
+        }
+    }
+    if w.len() == 3 && w[0] == "refresh" {
+        return try {
+            let g = redeem(mut st, number(w[1])?, w[2])?
+            "ok ${g.sub} ${g.fam}"
+        } catch {
+            TokenError.Malformed => "err malformed",
+            TokenError.Algorithm => "err algorithm",
+            TokenError.Signature => "err signature",
+            TokenError.Expired => "err expired",
+            TokenError.Early => "err early",
+            TokenError.Unknown => "err unknown",
+            Refusal.WrongType => "err type",
+            Refusal.Audience => "err audience",
+            Refusal.Revoked => "err revoked",
+            Refusal.Reused => "err reused",
+        }
+    }
+    if line.is_empty() { return "" }
+    "err command"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = Store.new()
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = answer(mut st, line)
+            if !reply.is_empty() { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

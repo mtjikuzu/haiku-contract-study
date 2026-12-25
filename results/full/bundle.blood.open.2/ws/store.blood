@@ -1,0 +1,74 @@
+/// The store's operations: `get`, `put`, `link` and `move`. Each returns its `ok` reply, or
+/// fails with the `DocError` that main turns into the `err` reply.
+namespace app
+
+/// Read the document at a real path inside the store.
+fn read_doc(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Write `text` and a newline to a real path inside the store, replacing any older version.
+fn write_doc(path: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+pub fn get_doc(root: str, raw: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let names = path_names(raw)?
+    let links: u64 = 0
+    let found = walk(root, names, FinalName.Follow, MissingFolders.Refuse, mut links)?
+    match found.kind {
+        .File => {
+            let text = read_doc(at(root, found.folder, found.leaf))?
+            "ok ${text.trim()}"
+        }
+        .Missing | .Dir | .Link => fail DocError.Missing,
+        .Other => fail DocError.Refused,
+    }
+}
+
+pub fn put_doc(root: str, raw: str, text: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let names = path_names(raw)?
+    let links: u64 = 0
+    let found = walk(root, names, FinalName.AsIs, MissingFolders.Create, mut links)?
+    match found.kind {
+        .Missing | .File => {
+            write_doc(at(root, found.folder, found.leaf), text)?
+            "ok saved"
+        }
+        .Dir | .Link | .Other => fail DocError.Refused,
+    }
+}
+
+pub fn link_doc(root: str, raw: str, target: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let names = path_names(raw)?
+    if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+    let links: u64 = 0
+    let found = walk(root, names, FinalName.AsIs, MissingFolders.Refuse, mut links)?
+    match found.kind {
+        .Missing => {
+            std.sys.Fs.symlink(target, at(root, found.folder, found.leaf)) catch {
+                std.sys.IoError { .. } => fail DocError.Io,
+            }
+            "ok linked"
+        }
+        .File | .Dir | .Link | .Other => fail DocError.Refused,
+    }
+}
+
+pub fn rename_doc(root: str, from_raw: str, to_raw: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let from_names = path_names(from_raw)?
+    let to_names = path_names(to_raw)?
+    let links: u64 = 0
+    let src = walk(root, from_names, FinalName.AsIs, MissingFolders.Refuse, mut links)?
+    if src.kind is .Missing { fail DocError.Missing }
+    let dst = walk(root, to_names, FinalName.AsIs, MissingFolders.Refuse, mut links)?
+    if !(dst.kind is .Missing) { fail DocError.Refused }
+    if (src.kind is .Dir) && within(src.folder, src.leaf, dst.folder) { fail DocError.Refused }
+    std.sys.Fs.rename(at(root, src.folder, src.leaf), at(root, dst.folder, dst.leaf)) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    "ok moved"
+}

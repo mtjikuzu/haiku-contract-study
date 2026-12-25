@@ -1,0 +1,40 @@
+root @ROOT@
+put lk/p/q/r/keep.txt keep
+put lk/p/q/cd.txt phys
+put lk/p/cd.txt logi
+link lk/p/link q/r
+link lk/viaLink p/link/../cd.txt
+link lk/up ..
+link lk/esc ../../..
+link lk/dot .
+link lk/bad a//b
+link lk/dang nowhere
+link lk/loop loop
+link lk/hl ../hello.txt
+link lk/c1 ../hello.txt
+link lk/c2 c1
+link lk/c3 c2
+link lk/c4 c3
+link lk/c5 c4
+link lk/c6 c5
+link lk/c7 c6
+link lk/c8 c7
+link lk/c9 c8
+get lk/viaLink
+get lk/up/hello.txt
+get lk/hl
+get lk/c8
+get lk/c9
+get lk/dot/hello.txt
+get lk/esc/hello.txt
+get lk/bad
+get lk/dang
+get lk/loop
+get lk/up
+put lk/up/new.txt x
+get new.txt
+link lk/l2 ../hello.txt
+move lk/l2 lk/l3
+get lk/l3
+put lk/hl again
+put lk/dang/x y

@@ -1,0 +1,13 @@
+root @ROOT@
+get reports/../hello.txt
+get /etc/passwd
+get a/b/c/d/e/f.txt
+get reports\..\hello.txt
+get ..%2Fx
+put reports/2026 x
+put ../escape.txt x
+put .hid x
+put a/b/c/d/e/f.txt x
+put new/one.txt text here
+get new/one.txt
+get hello.txt

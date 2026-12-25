@@ -1,0 +1,70 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// `rest` cut at its first space: the text before it, and the text after it. None without a space.
+priv fn split_space(rest: str) -> Option<(str, str)> {
+    for i in 0..rest.len() {
+        if rest.byte(i) == ' ' {
+            return .Some((rest[0..i].clone(), rest[i + 1..].clone()))
+        }
+    }
+    .None
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = match split_space(line[4..].clone()) {
+                .Some((path, text)) => put(root, path, text),
+                .None => "err command",
+            }
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let reply = match split_space(line[5..].clone()) {
+                .Some((path, target)) => link_path(root, path, target),
+                .None => "err command",
+            }
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let reply = match split_space(line[5..].clone()) {
+                .Some((from, to)) => move_path(root, from, to),
+                .None => "err command",
+            }
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

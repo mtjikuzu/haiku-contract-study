@@ -1,0 +1,17 @@
+root @ROOT@
+link F1 reports
+link F2 F1
+link F3 F2
+link F4 F3
+link F5 F4
+link F6 F5
+link F7 F6
+link F8 F7
+link F9 F8
+link G F9
+get F8/2026/q3.txt
+get F9/2026/q3.txt
+get G/2026/q3.txt
+move F8/2026/q3.txt F1/q.txt
+move F8/2026/q3.txt moved.txt
+get moved.txt

@@ -1,0 +1,11 @@
+root @ROOT@
+move nope/x nope2/y
+move nope ../x
+move hello.txt nope/y
+link nope/x /abs
+link nope/x ../abs
+link bad hello.txt/
+get bad
+put reports/2026/q3.txt/x t
+get a/b
+get reports

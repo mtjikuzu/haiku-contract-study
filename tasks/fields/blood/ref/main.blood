@@ -1,0 +1,113 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+pub struct Field { pub kind: u8, pub value: Vec<u8>, pub inner: Vec<Field> }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: ParseError) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+    }
+}
+
+/// Copy a value of any allowed size, in reads of at most 1024 bytes. The range lies inside `buf`.
+pub fn read_value(buf: [u8], from: u64, len: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let done: u64 = 0
+    while done < len {
+        let left = len - done
+        let n: u64 = if left < 1024 { left } else { 1024 }
+        for b in read_bytes(buf, from + done, FieldLen(n)) { out.push(b) }
+        done += n
+    }
+    out
+}
+
+/// A message is a row of fields: a type byte, a length, then the value. `depth` groups are open.
+pub fn parse(buf: [u8], depth: u64) -> Vec<Field> fails { ParseError } {
+    let out: Vec<Field> = []
+    let at: u64 = 0
+    while at < buf.len() {
+        let kind = buf[at]
+        if kind == 0 || kind > 8 { fail ParseError.BadType }
+        if buf.len() - at < 2 { fail ParseError.Truncated }
+        let len = buf[at + 1].to_u64()
+        at += 2
+        if len > 127 {
+            let count = len - 128
+            if count == 0 || count > 4 { fail ParseError.TooLong }
+            if count > buf.len() - at { fail ParseError.Truncated }
+            len = 0
+            for i in 0..count { len = len * 256 + buf[at + i].to_u64() }
+            at += count
+        }
+        let most: u64 = if kind == 7 { 4096 } else { 1024 }
+        if len > most { fail ParseError.TooLong }
+        if len > buf.len() - at { fail ParseError.Truncated }
+        let value = read_value(buf, at, len)
+        if kind == 8 && depth == 4 { fail ParseError.BadType }
+        let inner: Vec<Field> = if kind == 8 { parse(value, depth + 1)? } else { [] }
+        out.push(Field { kind, value: move value, inner: move inner })
+        at += len
+    }
+    out
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// Each field as `type:length:first eight bytes in hex`.
+pub fn show(fields: Vec<Field>) -> str {
+    let out: Vec<str> = []
+    for f in fields {
+        if f.kind == 8 {
+            out.push("8:[${show(f.inner)}]")
+        } else {
+            let n = f.value.len()
+            let head: u64 = if n < 8 { n } else { 8 }
+            out.push("${f.kind}:$n:${hex(f.value[0..head])}")
+        }
+    }
+    std.text.join(out, " ")
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        "ok ${show(parse(bytes, 0)?)}"
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

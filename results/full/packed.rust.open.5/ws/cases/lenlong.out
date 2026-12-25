@@ -1,0 +1,5 @@
+err toolong
+err toolong
+ok 2:1:aa
+ok 1:2:aabb
+err truncated

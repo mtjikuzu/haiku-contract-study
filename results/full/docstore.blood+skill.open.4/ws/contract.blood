@@ -1,0 +1,83 @@
+/// The contract of the document store: what a document name is, and how one is read.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The name of one entry directly inside a folder.
+pub type DocName = str where is_plain_name(self)
+
+/// Turn a client path into folder names and a document name: up to 4 folders, then the document.
+/// Accepts `\` as a separator and ignores a leading `./`. Every part must be a plain name.
+pub fn doc_path(raw: str) -> Vec<DocName> fails { DocError } {
+    let parts = raw.replace("\\", "/").split("/")
+    let first: u64 = 0
+    while first + 1 < parts.len() && parts[first] == "." { first = first + 1 }
+    let n = parts.len() - first
+    if n < 1 || n > 5 { fail DocError.Refused }
+    let out: Vec<DocName> = Vec.new()
+    for i in first..parts.len() {
+        if !is_plain_name(parts[i]) { fail DocError.Refused }
+        out.push(DocName(parts[i].clone()))
+    }
+    out
+}
+
+/// Read the document at `parts` under `folder`. Symlinks are refused; a missing folder or document is `Missing`.
+pub fn read_doc(folder: str, parts: Vec<DocName>) -> str needs { std.sys.Fs } fails { DocError } {
+    let path: str = folder.clone()
+    let last = parts.len() - 1
+    for i in 0..last {
+        let name: str = parts[i].clone()
+        path = "$path/$name"
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+        if st.kind is .Symlink { fail DocError.Refused }
+        if !(st.kind is .Dir) { fail DocError.Missing }
+    }
+    let leaf: str = parts[last].clone()
+    path = "$path/$leaf"
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    if st.kind is .Symlink { fail DocError.Refused }
+    if st.kind is .Dir { fail DocError.Missing }
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// What is at `path` without following a symlink, or `None` when nothing is there.
+fn kind_at(path: str) -> std.Option<std.sys.FileKind> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.lstat(path)?.kind) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// Save `text` and a newline as the document at `parts` under `folder`, creating missing folders
+/// and replacing an older version. Symlinks, directories and other special files are refused.
+pub fn write_doc(folder: str, parts: Vec<DocName>, text: str) needs { std.sys.Fs } fails { DocError } {
+    let path: str = folder.clone()
+    let last = parts.len() - 1
+    for i in 0..last {
+        let name: str = parts[i].clone()
+        path = "$path/$name"
+        match kind_at(path) {
+            .Some(kind) => { if !(kind is .Dir) { fail DocError.Refused } },
+            .None => { std.sys.Fs.create_dir_mode(path, 493) catch { std.sys.IoError { .. } => fail DocError.Io } },
+        }
+    }
+    let leaf: str = parts[last].clone()
+    path = "$path/$leaf"
+    match kind_at(path) {
+        .Some(kind) => { if !(kind is .File) { fail DocError.Refused } },
+        .None => {},
+    }
+    std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}

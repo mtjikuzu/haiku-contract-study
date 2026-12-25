@@ -1,0 +1,19 @@
+delegate 1 zed mia d write 50
+session z zed 100
+session m mia 100
+suspend zed
+user zed acme editor
+user mia acme viewer
+doc d acme zed
+at 5 z write d
+at 5 m write d
+resume zed
+at 5 m write d
+at 5 m read d
+user zed acme viewer
+at 5 m write d
+join nobody mia
+delegate 2 zed mia d read x
+delegate 2 zed mia d read 50 extra
+revoke nope
+at 5 m read nosuch

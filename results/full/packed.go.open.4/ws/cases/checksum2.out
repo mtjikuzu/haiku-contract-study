@@ -1,0 +1,5 @@
+ok 8:[1:1:05] 10:4:00000012
+err checksum
+ok 10:4:00000000
+err truncated
+err checksum

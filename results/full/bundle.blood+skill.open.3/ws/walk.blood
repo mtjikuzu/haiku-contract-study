@@ -1,0 +1,139 @@
+/// Walks a path through the store, following symbolic links the way `cd -P` would, but never
+/// letting the operating system follow one: every folder on the way is checked with `lstat`, and
+/// the physical path is only ever built from folders already seen to be real folders.
+namespace app
+
+/// What a walk found at the end of a path. `Folder` means the path ended on a `.` or `..` part.
+@derive(Copy) pub enum EntryKind { Missing, File, Dir, Link, Other, Folder }
+
+/// How a walk treats the last name and missing folders.
+/// `Read` follows a link at the end (get). `Entry` leaves a link at the end alone (link, move).
+/// `Put` leaves it alone and makes the folders the customer named that are missing (put).
+@derive(Copy) pub enum Mode { Read, Entry, Put }
+
+/// One pending part of a path. `user` is true for a name the customer typed, false for a name
+/// that came from link text.
+pub struct Step { name: str, user: bool }
+
+/// Where a walk ended: the physical folder that holds the entry (folder names from the store root
+/// down), the entry's name, and what the entry is. For `Folder`, `dir` is the folder and `name` is empty.
+pub struct Spot { dir: Vec<str>, name: str, kind: EntryKind }
+
+/// The OS path of `name` inside the physical folder `dir` under `root`.
+pub fn phys(root: str, dir: Vec<str>, name: str) -> str {
+    let out = root.clone()
+    for d in dir {
+        out.push("/")
+        out.push(d)
+    }
+    out.push("/")
+    out.push(name)
+    out
+}
+
+/// The kind of the entry at `path` itself, without following a link. A missing entry, or a parent
+/// that is not a folder, is `Missing`.
+pub fn kind_of(path: str) -> EntryKind needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        match st.kind {
+            .File => EntryKind.File,
+            .Dir => EntryKind.Dir,
+            .Symlink => EntryKind.Link,
+            .Other => EntryKind.Other,
+        }
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => EntryKind.Missing,
+        std.sys.IoError { kind: .NotDir, .. } => EntryKind.Missing,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// The text a symbolic link holds. Text that is not UTF-8 is refused.
+pub fn link_text(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    try {
+        std.sys.Fs.read_link(path)?
+    } catch {
+        std.sys.IoError { kind: .Invalid, .. } => fail DocError.Refused,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// The text of the file at `path`.
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Whether the folder `dir` is `of` or lies inside it. Both are physical folder stacks.
+pub fn within(dir: Vec<str>, of: Vec<str>) -> bool {
+    if dir.len() < of.len() { return false }
+    for i in 0..of.len() {
+        if dir[i] != of[i] { return false }
+    }
+    true
+}
+
+/// Walks `user` (names already checked by `parse_path`) from the store root, in `mode`.
+///
+/// Every link met on the way is followed, and so is a link at the very end in `Read` mode. In
+/// `Put` mode a missing folder that the customer named on the way is made; a missing name at the
+/// very end is left for the caller, and a name that came from link text is never made. `links`
+/// counts the links followed by the whole command and may not pass 8.
+pub fn locate(root: str, user: Vec<str>, mode: Mode, mut links: u64) -> Spot needs { std.sys.Fs } fails { DocError } {
+    let follow_last = mode is .Read
+    let create = mode is .Put
+    let queue: Vec<Step> = Vec.new()
+    let n: u64 = user.len()
+    while n > 0 {
+        n = n - 1
+        queue.push(Step { name: user[n].clone(), user: true })
+    }
+    let dir: Vec<str> = Vec.new()
+    loop {
+        if queue.is_empty() { return Spot { dir: dir, name: "", kind: EntryKind.Folder } }
+        let step = queue.pop() ?? Step { name: "", user: false }
+        let last = queue.is_empty()
+        if step.name == "." || step.name == ".." {
+            if step.name == ".." {
+                if dir.is_empty() { fail DocError.Refused }
+                let _up = dir.pop() ?? ""
+            }
+            if last { return Spot { dir: dir, name: "", kind: EntryKind.Folder } }
+        } else {
+            let path = phys(root, dir, step.name)
+            let kind = kind_of(path)?
+            let is_link = kind is .Link
+            if last && !(is_link && follow_last) {
+                return Spot { dir: dir, name: step.name, kind: kind }
+            }
+            match kind {
+                .Link => {
+                    links = links + 1
+                    if links > 8 { fail DocError.Refused }
+                    let text = link_text(path)?
+                    let parts = text.split("/")
+                    for p in parts {
+                        if !(p == "." || p == ".." || is_plain_name(p)) { fail DocError.Refused }
+                    }
+                    let j: u64 = parts.len()
+                    while j > 0 {
+                        j = j - 1
+                        queue.push(Step { name: parts[j].clone(), user: false })
+                    }
+                },
+                .Dir => dir.push(step.name),
+                .Missing => {
+                    if !(step.user && create) { fail DocError.Missing }
+                    try { std.sys.Fs.create_dir_mode(path, 493u32)? } catch {
+                        std.sys.IoError { .. } => fail DocError.Io,
+                    }
+                    dir.push(step.name)
+                },
+                _ => fail DocError.Missing,
+            }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+root @ROOT@
+link l1 l2
+link l2 l3
+link l3 l4
+link l4 l5
+link l5 l6
+link l6 l7
+link l7 l8
+link l8 hello.txt
+get l1
+link m1 m2
+link m2 m3
+link m3 m4
+link m4 m5
+link m5 m6
+link m6 m7
+link m7 m8
+link m8 m9
+link m9 hello.txt
+get m1
+link ln hello.txt
+move ln ln2
+get ln2
+get ln
+move nope hello.txt
+move hello.txt reports
+move hello.txt ../x
+link tolink reports/2026
+move reports tolink/x
+move a/b/c a/c2
+get a/c2/deep.txt
+link hello.txt x
+move a/c2 a/c2/inside
+put tolink/y.txt z
+get reports/2026/y.txt

@@ -1,0 +1,65 @@
+{
+ "task": "bundle",
+ "config": "blood",
+ "condition": "open",
+ "rep": 1,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.17707462000000002,
+ "turns": 45,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "body of read_doc changed"
+  ],
+  [
+   "NEW",
+   "new contract function path_names"
+  ],
+  [
+   "NEW",
+   "new contract function link_parts"
+  ],
+  [
+   "NEW",
+   "new contract function write_doc"
+  ],
+  [
+   "E5",
+   "used outside the contract: Fs.read_link("
+  ]
+ ],
+ "seconds": 377
+}

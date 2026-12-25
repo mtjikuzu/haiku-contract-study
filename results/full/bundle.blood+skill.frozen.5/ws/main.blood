@@ -1,0 +1,176 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Split `rest` at its first space into the word before it and everything after it.
+/// Without a space the result is just `rest`.
+fn split_space(rest: str) -> Vec<str> {
+    let at = rest.len()
+    for i in 0..rest.len() {
+        if at == rest.len() && rest.byte(i) == ' ' { at = i }
+    }
+    let out: Vec<str> = Vec.new()
+    if at == rest.len() {
+        out.push(rest.clone())
+        return out
+    }
+    out.push(rest[0..at].clone())
+    out.push(rest[at + 1..].clone())
+    out
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let path = split_path(raw)?
+        let used: u64 = 0
+        match walk(root, path.folders, path.leaf, Aim.Entry { follow: true }, mut used)? {
+            .Entry { rel, name, kind } => {
+                if !is_file(kind) { fail DocError.Missing }
+                let text = read_doc(folder_path(root, rel), doc_name(name)?)?
+                "ok ${text.trim()}"
+            }
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put_doc(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let path = split_path(raw)?
+        let used: u64 = 0
+        match walk(root, path.folders, "", Aim.Folder { create: true }, mut used)? {
+            .Folder { rel } => {
+                let full = entry_path(root, rel, path.leaf)
+                match probe(full)? {
+                    .None => {}
+                    .Some(kind) => {
+                        if !is_file(kind) { fail DocError.Refused }
+                    }
+                }
+                std.sys.write_text(full, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+                "ok saved"
+            }
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link_doc(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let path = split_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let used: u64 = 0
+        match walk(root, path.folders, "", Aim.Folder { create: false }, mut used)? {
+            .Folder { rel } => {
+                let full = entry_path(root, rel, path.leaf)
+                match probe(full)? {
+                    .None => {}
+                    .Some(_) => fail DocError.Refused,
+                }
+                std.sys.Fs.symlink(target, full) catch { std.sys.IoError { .. } => fail DocError.Io }
+                "ok linked"
+            }
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_doc(root: str, src_raw: str, dst_raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let src = split_path(src_raw)?
+        let dst = split_path(dst_raw)?
+        let used: u64 = 0
+        match walk(root, src.folders, src.leaf, Aim.Entry { follow: false }, mut used)? {
+            .Entry { rel, name, kind } => {
+                let from_at = join_rel(rel, name)
+                match walk(root, dst.folders, "", Aim.Folder { create: false }, mut used)? {
+                    .Folder { rel: into } => {
+                        let to_at = join_rel(into, dst.leaf)
+                        match probe(entry_path(root, into, dst.leaf))? {
+                            .None => {}
+                            .Some(_) => fail DocError.Refused,
+                        }
+                        if is_dir(kind) && (to_at == from_at || to_at.starts_with("$from_at/")) {
+                            fail DocError.Refused
+                        }
+                        std.sys.Fs.rename(entry_path(root, rel, name), entry_path(root, into, dst.leaf)) catch { std.sys.IoError { .. } => fail DocError.Io }
+                        "ok moved"
+                    }
+                    _ => fail DocError.Missing,
+                }
+            }
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let args = split_space(line[4..].clone())
+            if args.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let reply = put_doc(root, args[0], args[1])
+                out.push("$reply\n")
+            }
+        } else if line.starts_with("link ") {
+            let args = split_space(line[5..].clone())
+            if args.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let reply = link_doc(root, args[0], args[1])
+                out.push("$reply\n")
+            }
+        } else if line.starts_with("move ") {
+            let args = split_space(line[5..].clone())
+            if args.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let reply = move_doc(root, args[0], args[1])
+                out.push("$reply\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

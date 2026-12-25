@@ -1,0 +1,239 @@
+/// Paths in the document store: the naming rules for a path, the walk that follows folders and
+/// links to a place, and the commands that act on a place (`get`, `put`, `link` and `move`).
+namespace app
+
+/// What stands at a place. `Absent` is nothing at all, so it is not an error by itself.
+@derive(Copy)
+pub enum Found { Absent, Doc, Folder, Link, Other }
+
+/// What a walk is for. `Read` follows a link at the end too, to reach a document. `Write` makes the
+/// folders a customer named that do not exist, and stops at the last name. `Place` stops at the
+/// last name without creating anything, for `link` and `move`.
+@derive(Copy)
+pub enum Aim { Read, Write, Place }
+
+/// A name still to be walked. `user` is set for a name the customer wrote in a path, and not for
+/// a name read out of a link's text.
+struct Step { name: str, user: bool }
+
+/// Where a walk ended: the real folder `dir` (names from the store root, with no link in it), the
+/// entry `name` inside it, and what that entry is.
+struct Landing { dir: std.Vec<str>, name: str, found: Found }
+
+/// Split a customer path into its names: 1 to 8 names, each one following the naming rules.
+/// Refuses anything else before the disk is looked at.
+pub fn split_path(raw: str) -> std.Vec<str> fails { DocError } {
+    let names = std.text.split(raw, "/")
+    if names.len() > 8 { fail DocError.Refused }
+    for i in 0..names.len() {
+        if !is_plain_name(names[i].clone()) { fail DocError.Refused }
+    }
+    names
+}
+
+/// The parts of a link's text. Each part is `.`, `..` or a name that follows the naming rules.
+/// A link with any other part is refused when it is used.
+fn link_parts(text: str) -> std.Vec<str> fails { DocError } {
+    let parts = std.text.split(text, "/")
+    for i in 0..parts.len() {
+        let p = parts[i].clone()
+        if p != "." && p != ".." && !is_plain_name(p) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// The path on disk of the real folder `dir` under `root`.
+fn folder_path(root: str, dir: std.Vec<str>) -> str {
+    let p = root.clone()
+    for d in dir {
+        p = "$p/$d"
+    }
+    p
+}
+
+/// What stands at `path` itself. A link answers `Link`, never what it points to.
+fn probe(path: str) -> Found needs { std.sys.Fs } fails { DocError } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => return Found.Absent,
+        _ => fail DocError.Io,
+    }
+    if st.kind is .Symlink {
+        Found.Link
+    } else if st.kind is .Dir {
+        Found.Folder
+    } else if st.kind is .File {
+        Found.Doc
+    } else {
+        Found.Other
+    }
+}
+
+/// Walks `names` from the store root, one real folder at a time, the way `cd -P` does.
+///
+/// A folder on the way must be a real folder. A link on the way is followed: its parts are walked
+/// next, relative to the folder the link is in, and `..` goes to the folder above the real one.
+/// The walk never leaves the store, and it follows at most 8 links.
+///
+/// Under `Aim.Write`, the folders the customer named that do not exist are made. A link that leads
+/// to nothing is never made. Under `Aim.Read` the last name is followed when it is a link. Under the
+/// other aims the walk ends at the last name, and the caller decides what to do with that entry.
+priv fn walk(root: str, names: std.Vec<str>, aim: Aim) -> Landing needs { std.sys.Fs } fails { DocError } {
+    let follow_last = aim is .Read
+    let creating = aim is .Write
+    let pending: std.Vec<Step> = std.Vec.new()
+    let i = names.len()
+    while i > 0 {
+        i = i - 1
+        pending.push(Step { name: names[i].clone(), user: true })
+    }
+    let dir: std.Vec<str> = std.Vec.new()
+    let follows: u64 = 0
+    while !pending.is_empty() {
+        let step = pending.pop() catch { _ => fail DocError.Io }
+        let last = pending.is_empty()
+        let name = step.name.clone()
+        if name == "." {
+            // A link may say `.`, which stays where the walk is.
+        } else if name == ".." {
+            if dir.is_empty() { fail DocError.Refused }
+            let _ = dir.pop() catch { _ => fail DocError.Io }
+        } else {
+            let folder = folder_path(root, dir)
+            let here = "$folder/$name"
+            let found = probe(here)?
+            match found {
+                Found.Absent => {
+                    if last && !follow_last {
+                        return Landing { dir: dir, name: name, found: Found.Absent }
+                    }
+                    if last || !(creating && step.user) { fail DocError.Missing }
+                    std.sys.Fs.create_dir_mode(here, 0o755) catch { _ => fail DocError.Io }
+                    dir.push(name)
+                }
+                Found.Folder => {
+                    if last {
+                        if follow_last { fail DocError.Missing }
+                        return Landing { dir: dir, name: name, found: Found.Folder }
+                    }
+                    dir.push(name)
+                }
+                Found.Doc => {
+                    if last { return Landing { dir: dir, name: name, found: Found.Doc } }
+                    fail DocError.Missing
+                }
+                Found.Other => {
+                    if last { return Landing { dir: dir, name: name, found: Found.Other } }
+                    fail DocError.Missing
+                }
+                Found.Link => {
+                    if last && !follow_last {
+                        return Landing { dir: dir, name: name, found: Found.Link }
+                    }
+                    follows = follows + 1
+                    if follows > 8 { fail DocError.Refused }
+                    let text = std.sys.Fs.read_link(here) catch { _ => fail DocError.Io }
+                    let parts = link_parts(text)?
+                    let j = parts.len()
+                    while j > 0 {
+                        j = j - 1
+                        pending.push(Step { name: parts[j].clone(), user: false })
+                    }
+                }
+            }
+        }
+    }
+    // The walk ended on a folder, which is no document.
+    fail DocError.Missing
+}
+
+/// `get PATH`: the text of the document at PATH, following links to it.
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = split_path(raw)?
+        let at = walk(root, names, Aim.Read)?
+        if !(at.found is .Doc) { fail DocError.Missing }
+        let folder = folder_path(root, at.dir)
+        let text = read_doc(folder, doc_name(at.name)?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: saves TEXT and a newline as the document at PATH. Folders named in PATH are
+/// created, and a link to folders is followed, but the document's own name is never a link.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = split_path(raw)?
+        let at = walk(root, names, Aim.Write)?
+        match at.found {
+            Found.Absent => {}
+            Found.Doc => {}
+            _ => fail DocError.Refused,
+        }
+        let folder = folder_path(root, at.dir)
+        let target = "$folder/${at.name}"
+        std.sys.write_text(target, "$text\n") catch { _ => fail DocError.Io }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: makes PATH a symbolic link whose text is TARGET. TARGET is relative to the
+/// folder the link is in. It need not exist yet.
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = split_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let at = walk(root, names, Aim.Place)?
+        if !(at.found is .Absent) { fail DocError.Refused }
+        let folder = folder_path(root, at.dir)
+        let path = "$folder/${at.name}"
+        std.sys.Fs.symlink(target, path) catch { _ => fail DocError.Io }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: renames a document, a link or a whole folder. Folders on the way are followed,
+/// but the last name of each is taken as it is, so a link moves as itself.
+pub fn move_entry(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = split_path(from)?
+        let to_names = split_path(to)?
+        let src = walk(root, from_names, Aim.Place)?
+        if src.found is .Absent { fail DocError.Missing }
+        let dst = walk(root, to_names, Aim.Place)?
+        if !(dst.found is .Absent) { fail DocError.Refused }
+        let src_folder = folder_path(root, src.dir)
+        let src_path = "$src_folder/${src.name}"
+        let dst_folder = folder_path(root, dst.dir)
+        if src.found is .Folder && (dst_folder == src_path || dst_folder.starts_with("$src_path/")) {
+            fail DocError.Refused
+        }
+        let dst_path = "$dst_folder/${dst.name}"
+        std.sys.Fs.rename(src_path, dst_path) catch { _ => fail DocError.Io }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The arguments of `put`, `link` and `move`: the two halves split at the first space. Missing
+/// the space is a malformed command.
+pub fn put_cmd(root: str, args: str) -> str needs { std.sys.Fs } {
+    let pair = std.text.split_once(args, " ") catch { std.NotFound { .. } => return "err command" }
+    put(root, pair.before, pair.after)
+}
+
+pub fn link_cmd(root: str, args: str) -> str needs { std.sys.Fs } {
+    let pair = std.text.split_once(args, " ") catch { std.NotFound { .. } => return "err command" }
+    link(root, pair.before, pair.after)
+}
+
+pub fn move_cmd(root: str, args: str) -> str needs { std.sys.Fs } {
+    let pair = std.text.split_once(args, " ") catch { std.NotFound { .. } => return "err command" }
+    move_entry(root, pair.before, pair.after)
+}

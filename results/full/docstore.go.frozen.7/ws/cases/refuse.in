@@ -1,0 +1,11 @@
+root @ROOT@
+put ../x.txt hi
+put /abs.txt hi
+put a/../x.txt hi
+put .hidden hi
+put a/b/c/d/e/f.txt hi
+get a/b/c/d/e/f.txt
+get ./
+get ..\hello.txt
+put x.txt
+put reports/2026 hi

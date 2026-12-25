@@ -1,0 +1,20 @@
+root @ROOT@
+link out_rel ../outside/secret.txt
+get out_rel
+link loop_a loop_b
+link loop_b loop_a
+get loop_a
+link bad_part a b
+get bad_part
+link to_deep a/b/c
+get to_deep/deep.txt
+put to_deep/new.txt made
+get a/b/c/new.txt
+put out_rel/x.txt y
+put loop_a z
+move to_deep moved_deep
+get moved_deep/deep.txt
+link up_out ../hello.txt
+get up_out
+link self_loop self_loop
+get self_loop

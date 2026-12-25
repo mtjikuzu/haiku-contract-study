@@ -1,0 +1,231 @@
+/// The access service's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub struct Session { pub user: str, pub expires: u64 }
+
+/// A handover: user `from` lets `to` (a user or a group) act on `doc` until `until`.
+pub struct Delegation { pub from: str, pub to: str, pub doc: str, pub grant: Action, pub until: u64 }
+
+// `groups` maps a group name to its tenant. `parents` maps a member (a user or a group) to the
+// groups it was joined to. `suspended` holds user names; it is kept apart from `users`, so that
+// defining a user again does not lift a suspension.
+pub struct State {
+    pub users: Map<str, User>,
+    pub docs: Map<str, Doc>,
+    pub sessions: Map<str, Session>,
+    pub groups: Map<str, str>,
+    pub parents: Map<str, Vec<str>>,
+    pub delegations: Map<str, Delegation>,
+    pub suspended: Set<str>,
+}
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Denied) -> str {
+    match e {
+        .Session => "session",
+        .Unknown => "unknown",
+        .Tenant => "tenant",
+        .Role => "role",
+    }
+}
+
+pub fn role_of(s: str) -> Role fails { Denied } {
+    if s == "viewer" { return Role.Viewer }
+    if s == "editor" { return Role.Editor }
+    if s == "admin" { return Role.Admin }
+    fail Denied.Unknown
+}
+
+/// The user behind session `sid` at time `now`. A session is over once `now` reaches `expires`,
+/// and a suspended user's sessions are refused.
+pub fn session_user(st: State, now: u64, sid: str) -> User fails { Denied } {
+    let .Some(s) = st.sessions.get_view(sid) else { fail Denied.Session }
+    if now >= s.expires { fail Denied.Session }
+    if st.suspended.contains(s.user) { fail Denied.Session }
+    let .Some(u) = st.users.get_view(s.user) else { fail Denied.Session }
+    u.to_owned()
+}
+
+/// The tenant of user or group `name`, if one is defined.
+pub fn tenant_of(st: State, name: str) -> Option<str> {
+    if st.users.get_view(name) is .Some(u) { return .Some(u.tenant.clone()) }
+    if st.groups.get_view(name) is .Some(t) { return .Some(t.to_owned()) }
+    .None
+}
+
+/// Whether group `group` is defined in tenant `tenant`.
+pub fn group_in(st: State, group: str, tenant: str) -> bool {
+    if st.groups.get_view(group) is .Some(t) { return t == tenant }
+    false
+}
+
+/// The groups `name` was joined to directly.
+pub fn parents_of(st: State, name: str) -> Vec<str> {
+    if st.parents.get_view(name) is .Some(gs) { return gs.to_owned() }
+    []
+}
+
+/// Every group `name` belongs to, directly or through other groups. A step from a member to a
+/// group counts only when both are in the same tenant.
+pub fn groups_of(st: State, name: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let todo: Vec<str> = []
+    todo.push(name.clone())
+    let i: u64 = 0
+    while i < todo.len() {
+        let node = todo[i].clone()
+        i += 1
+        let .Some(t) = tenant_of(st, node) else { continue }
+        for g in parents_of(st, node) {
+            if group_in(st, g, t) && !found.contains(g) {
+                found.push(g.clone())
+                todo.push(g.clone())
+            }
+        }
+    }
+    found
+}
+
+/// Whether a grant of `grant` covers `action`. A write covers reading too.
+pub fn covers(grant: Action, action: Action) -> bool {
+    if action is .Read { return true }
+    if grant is .Write { return true }
+    false
+}
+
+/// Whether user `who` may do `action` to `doc_name` by role or by owning it, as the contract's
+/// `authorize` decides. The contract only accepts a user of the document's tenant.
+pub fn role_can(st: State, who: str, action: Action, doc_name: str) -> bool {
+    let .Some(u) = st.users.get_view(who) else { return false }
+    let .Some(doc) = st.docs.get_view(doc_name) else { return false }
+    if u.tenant != doc.tenant { return false }
+    try {
+        authorize(u, doc, action)?
+        true
+    } catch {
+        _ => false
+    }
+}
+
+/// Whether a live handover to `who`, directly or to a group `who` belongs to, lets them do
+/// `action` to `doc_name`, given that the handing-over user can still do it at `now`.
+pub fn handed_over(st: State, now: u64, who: str, action: Action, doc_name: str, mut seen: Set<str>) -> bool {
+    let groups = groups_of(st, who)
+    for id in st.delegations.keys_view() {
+        let .Some(d) = st.delegations.get_view(id) else { continue }
+        if d.doc != doc_name || now >= d.until || !covers(d.grant, action) { continue }
+        if d.to != who && !groups.contains(d.to) { continue }
+        if can(st, now, d.from, action, doc_name, mut seen) { return true }
+    }
+    false
+}
+
+/// Whether user `who` may do `action` to `doc_name` at `now`: by role or ownership, or through a
+/// handover from a user who may do it. A suspended user can do nothing here. `seen` holds the
+/// users already looked at in this question, so a cycle of handovers ends and no user is searched
+/// twice. The search reaches every user the question can depend on, so `false` is final.
+pub fn can(st: State, now: u64, who: str, action: Action, doc_name: str, mut seen: Set<str>) -> bool {
+    if seen.contains(who) { return false }
+    seen.insert(who.clone())
+    if st.suspended.contains(who) { return false }
+    if role_can(st, who, action, doc_name) { return true }
+    handed_over(st, now, who, action, doc_name, mut seen)
+}
+
+pub fn decide(st: State, now: u64, sid: str, action: Action, doc_name: str) fails { Denied } {
+    let user = session_user(st, now, sid)?
+    let .Some(doc) = st.docs.get_view(doc_name) else { fail Denied.Unknown }
+    let seen: Set<str> = Set.new()
+    if can(st, now, user.name, action, doc_name, mut seen) { return }
+    if user.tenant != doc.tenant { fail Denied.Tenant }
+    fail Denied.Role
+}
+
+/// One command. Returns the reply line, or an empty string when there is nothing to say.
+pub fn step(mut st: State, line: str) -> str fails { Denied, std.Malformed, std.Overflow } {
+    let w = line.split(" ")
+    if w.len() == 4 && w[0] == "user" {
+        st.users.insert(w[1].clone(), User { name: w[1].clone(), tenant: w[2].clone(), role: role_of(w[3])? })
+        return ""
+    }
+    if w.len() == 4 && w[0] == "doc" {
+        st.docs.insert(w[1].clone(), Doc { name: w[1].clone(), tenant: w[2].clone(), owner: w[3].clone() })
+        return ""
+    }
+    if w.len() == 4 && w[0] == "session" {
+        st.sessions.insert(w[1].clone(), Session { user: w[2].clone(), expires: std.num.parse_u64(w[3])? })
+        return ""
+    }
+    if w.len() == 3 && w[0] == "group" {
+        st.groups.insert(w[1].clone(), w[2].clone())
+        return ""
+    }
+    if w.len() == 3 && w[0] == "join" {
+        let gs = parents_of(st, w[2])
+        if !gs.contains(w[1]) { gs.push(w[1].clone()) }
+        st.parents.insert(w[2].clone(), gs)
+        return ""
+    }
+    if w.len() == 3 && w[0] == "leave" {
+        let gs = parents_of(st, w[2])
+        let kept: Vec<str> = []
+        for g in gs {
+            if g != w[1] { kept.push(g.clone()) }
+        }
+        st.parents.insert(w[2].clone(), kept)
+        return ""
+    }
+    if w.len() == 7 && w[0] == "delegate" && (w[5] == "read" || w[5] == "write") {
+        let grant = if w[5] == "read" { Action.Read } else { Action.Write }
+        st.delegations.insert(w[1].clone(), Delegation { from: w[2].clone(), to: w[3].clone(), doc: w[4].clone(), grant: grant, until: std.num.parse_u64(w[6])? })
+        return ""
+    }
+    if w.len() == 2 && w[0] == "revoke" {
+        st.delegations.remove(w[1])
+        return ""
+    }
+    if w.len() == 2 && w[0] == "suspend" {
+        st.suspended.insert(w[1].clone())
+        return ""
+    }
+    if w.len() == 2 && w[0] == "resume" {
+        st.suspended.remove(w[1])
+        return ""
+    }
+    if w.len() == 5 && w[0] == "at" && (w[3] == "read" || w[3] == "write") {
+        let action = if w[3] == "read" { Action.Read } else { Action.Write }
+        decide(st, std.num.parse_u64(w[1])?, w[2], action, w[4])?
+        return "allow"
+    }
+    "err command"
+}
+
+pub fn run(input: str) -> str {
+    let st = State { users: Map.new(), docs: Map.new(), sessions: Map.new(), groups: Map.new(), parents: Map.new(), delegations: Map.new(), suspended: Set.new() }
+    let out = ""
+    for line in input.lines() {
+        if line.is_empty() { continue }
+        let reply = try { step(mut st, line)? } catch {
+            std.Malformed { .. } => "err command",
+            std.Overflow { .. } => "err command",
+            e => "deny ${reason(e)}",
+        }
+        if !reply.is_empty() { out.push("$reply\n") }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

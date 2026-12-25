@@ -1,0 +1,13 @@
+root @ROOT@
+get tools/abs
+get tools/up/etc
+get tools/loop
+get tools/ok/q3.txt
+get tools/rel
+put tools/up/x.txt no
+put tools/ok/new.txt fresh
+get reports/2026/new.txt
+link tools/new /etc
+move tools/up hi
+get hi
+move tools/ok/new.txt tools/rel

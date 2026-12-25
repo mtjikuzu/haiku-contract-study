@@ -1,0 +1,17 @@
+user ann acme editor
+user bob acme viewer
+doc d acme ann
+session a ann 100
+session b bob 100
+group x acme
+group y acme
+join x y
+join y x
+join x bob
+delegate 1 x x d write 9
+delegate 2 bob bob d write 9
+delegate 3 x y d write 9
+at 5 b write d
+delegate 4 ann y d read 9
+at 5 b read d
+at 5 b write d

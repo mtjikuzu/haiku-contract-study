@@ -1,0 +1,306 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// What is at one path, looked at without following it.
+pub enum Kind {
+    Nothing,
+    Plain,
+    Folder,
+    Link,
+    Other,
+}
+
+/// Where a walk ended.
+pub enum Walked {
+    /// The walk ended at a folder, given as a path relative to the store root ("" is the root).
+    Folder(str),
+    /// The last name of the path, not followed, sits in the folder `dir`.
+    Leaf(str, str),
+    /// The walk ended at a regular file `name` in the folder `dir`.
+    File(str, str),
+    /// Something on the way is missing, or is not a folder where a folder is needed.
+    Gone,
+}
+
+/// The path of `rel` under the store root.
+pub fn at(root: str, rel: str) -> str {
+    if rel.is_empty() { root.clone() } else { "$root/$rel" }
+}
+
+/// `dir` with `name` added after it.
+pub fn join(dir: str, name: str) -> str {
+    if dir.is_empty() { name.clone() } else { "$dir/$name" }
+}
+
+/// The folder above `dir`. The caller has checked that `dir` is not the root.
+pub fn parent(dir: str) -> str {
+    let i = dir.len()
+    while i > 0 {
+        i -= 1
+        if dir.byte(i) == '/' { return dir[0..i].clone() }
+    }
+    ""
+}
+
+/// What is at `path`, without following it. Anything that cannot be looked at counts as nothing.
+pub fn kind_of(path: str) -> Kind needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { .. } => return Kind.Nothing,
+    }
+    if st.kind is .Symlink { return Kind.Link }
+    if st.kind is .Dir { return Kind.Folder }
+    if st.kind is .File { return Kind.Plain }
+    Kind.Other
+}
+
+/// Read a path as the user typed it: 1 to 8 names with `/` between them, each a plain name.
+pub fn parse_path(raw: str) -> std.Vec<str> fails { DocError } {
+    let names = raw.split("/")
+    if names.len() < 1 || names.len() > 8 { fail DocError.Refused }
+    for n in names {
+        if !is_plain_name(n) { fail DocError.Refused }
+    }
+    names
+}
+
+/// Walk `names` from the store root, following links in the folders along the way.
+///
+/// The walk keeps the real folder it is in, so `..` in a link goes to the folder that really holds
+/// the current one. A link's text is pushed in front of the names still to go. Each link followed
+/// uses up one of the `links` budget. With `follow_last` the final name is followed too; without
+/// it the final name is handed back as it is. With `create`, folders named by the user that do
+/// not exist are made. Names from link text are never made.
+pub fn walk(root: str, names: std.Vec<str>, follow_last: bool, create: bool, mut links: u64) -> Walked needs { std.sys.Fs } fails { DocError } {
+    let total = names.len()
+    let uk: u64 = 0
+    let pend: std.Vec<str> = std.Vec.new()
+    let dir = "".clone()
+    loop {
+        if pend.is_empty() && uk >= total { return Walked.Folder(dir.clone()) }
+        let user = pend.is_empty()
+        let name = "".clone()
+        if user {
+            name = names[uk].clone()
+            uk += 1
+        } else {
+            name = pop_str(mut pend)?
+        }
+        let last = pend.is_empty() && uk >= total
+        if name == "." { continue }
+        if name == ".." {
+            if dir.is_empty() { fail DocError.Refused }
+            dir = parent(dir.clone())
+            continue
+        }
+        if user && last && !follow_last { return Walked.Leaf(dir.clone(), name.clone()) }
+        let here = join(dir, name)
+        let full = at(root, here)
+        match kind_of(full) {
+            .Folder => { dir = here.clone() }
+            .Nothing => {
+                if user && create {
+                    std.sys.Fs.create_dir_mode(full, 493u32) catch {
+                        std.sys.IoError { .. } => fail DocError.Io,
+                    }
+                    dir = here.clone()
+                } else {
+                    return Walked.Gone
+                }
+            }
+            .Link => {
+                links += 1
+                if links > 8 { fail DocError.Refused }
+                let target = std.sys.Fs.read_link(full) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+                let parts = target.split("/")
+                for p in parts {
+                    if p != "." && p != ".." && !is_plain_name(p) { fail DocError.Refused }
+                }
+                let i = parts.len()
+                while i > 0 {
+                    i -= 1
+                    pend.push(parts[i].clone())
+                }
+            }
+            .Plain => {
+                if last { return Walked.File(dir.clone(), name.clone()) }
+                return Walked.Gone
+            }
+            .Other => return Walked.Gone,
+        }
+    }
+    Walked.Gone
+}
+
+/// Take the last string off `v`. The caller has checked that `v` is not empty.
+pub fn pop_str(mut v: std.Vec<str>) -> str fails { DocError } {
+    v.pop() catch { std.NotFound => fail DocError.Io }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(raw)?
+        let links: u64 = 0
+        match walk(root, names, true, false, mut links)? {
+            .File(dir, name) => {
+                let text = read_doc(at(root, dir), doc_name(name)?)?
+                "ok ${text.trim()}"
+            }
+            _ => "err missing",
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(raw)?
+        let links: u64 = 0
+        match walk(root, names, false, true, mut links)? {
+            .Leaf(dir, name) => {
+                let path = at(root, join(dir, name))
+                match kind_of(path) {
+                    .Nothing | .Plain => {}
+                    _ => fail DocError.Refused,
+                }
+                std.sys.write_text(path, "$text\n") catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                "ok saved"
+            }
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link_doc(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let links: u64 = 0
+        match walk(root, names, false, false, mut links)? {
+            .Leaf(dir, name) => {
+                let path = at(root, join(dir, name))
+                match kind_of(path) {
+                    .Nothing => {}
+                    _ => fail DocError.Refused,
+                }
+                std.sys.Fs.symlink(target, path) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                "ok linked"
+            }
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_doc(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = parse_path(from)?
+        let to_names = parse_path(to)?
+        let links: u64 = 0
+        let (fdir, fname) = match walk(root, from_names, false, false, mut links)? {
+            .Leaf(d, n) => (d, n),
+            _ => fail DocError.Missing,
+        }
+        let from_rel = join(fdir, fname)
+        let from_path = at(root, from_rel)
+        let from_kind = kind_of(from_path)
+        if from_kind is Kind.Nothing { fail DocError.Missing }
+        let (tdir, tname) = match walk(root, to_names, false, false, mut links)? {
+            .Leaf(d, n) => (d, n),
+            _ => fail DocError.Missing,
+        }
+        let to_path = at(root, join(tdir, tname))
+        match kind_of(to_path) {
+            .Nothing => {}
+            _ => fail DocError.Refused,
+        }
+        match from_kind {
+            .Folder => {
+                if tdir == from_rel || tdir.starts_with("$from_rel/") { fail DocError.Refused }
+            }
+            _ => {}
+        }
+        std.sys.Fs.rename(from_path, to_path) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            out.push("${two_args(line[4..], "put", root)}\n")
+        } else if line.starts_with("link ") {
+            out.push("${two_args(line[5..], "link", root)}\n")
+        } else if line.starts_with("move ") {
+            out.push("${two_args(line[5..], "move", root)}\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+/// The reply to `put`, `link` or `move` with the arguments `rest`: the two arguments are split at
+/// the first space. A missing second argument is a malformed command.
+pub fn two_args(rest: str, cmd: str, root: str) -> str needs { std.sys.Fs } {
+    let sp = space_at(rest)
+    if sp < 0 { return "err command" }
+    let first = rest[0..sp.to_u64()].clone()
+    let second = rest[sp.to_u64() + 1..].clone()
+    if cmd == "put" { return put(root, first, second) }
+    if cmd == "link" { return link_doc(root, first, second) }
+    move_doc(root, first, second)
+}
+
+/// The index of the first space in `s`, or -1 when there is none.
+pub fn space_at(s: str) -> i64 {
+    for i in 0..s.len() {
+        if s.byte(i) == ' ' { return i.to_i64() }
+    }
+    -1
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

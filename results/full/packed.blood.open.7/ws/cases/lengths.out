@@ -1,0 +1,12 @@
+err toolong
+err toolong
+err truncated
+err truncated
+ok 1:2:aabb
+ok 1:2:aabb
+ok 7:4096:0202020202020202
+err toolong
+err toolong
+ok 1:1024:0202020202020202
+ok 7:1025:0707070707070707
+err toolong

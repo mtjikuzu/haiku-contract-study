@@ -1,0 +1,136 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Split a client path into its parts: `\` counts as `/`, leading `./` is dropped, and the
+/// result is up to 4 folders and then the document, each part a plain name. Anything else is refused.
+pub fn path_parts(raw: str) -> Vec<str> fails { DocError } {
+    let body = raw.replace("\\", "/")
+    while body.starts_with("./") {
+        body = body[2..body.len()].clone()
+    }
+    let parts = body.split("/")
+    if parts.len() > 5 { fail DocError.Refused }
+    for i in 0..parts.len() {
+        if !is_plain_name(parts[i]) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// What is at `path` itself (a symlink is reported as a symlink, never followed), or nothing.
+fn entry_at(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.lstat(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = path_parts(raw)?
+        let folder = root.clone()
+        for i in 0..parts.len() - 1 {
+            folder = "$folder/${parts[i]}"
+            let .Some(st) = entry_at(folder) else { fail DocError.Missing }
+            if st.kind is .Symlink { fail DocError.Refused }
+            if !(st.kind is .Dir) { fail DocError.Missing }
+        }
+        let text = read_doc(folder, doc_name(parts[parts.len() - 1])?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Save `text` and a newline as the document at `raw`, creating missing folders and replacing an
+/// older version. Every existing part is checked before anything is created; a symlink or a
+/// non-folder on the way, or a non-file at the document's place, is refused.
+pub fn save_doc(root: str, raw: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    let parts = path_parts(raw)?
+    let last = parts.len() - 1
+    let paths: Vec<str> = []
+    let folder = root.clone()
+    let first_new = parts.len() // the first part that is not on disk yet
+    for i in 0..parts.len() {
+        folder = "$folder/${parts[i]}"
+        paths.push(folder.clone())
+        if first_new == parts.len() {
+            if entry_at(folder) is .Some(st) {
+                if i == last && !(st.kind is .File) { fail DocError.Refused }
+                if i < last && !(st.kind is .Dir) { fail DocError.Refused }
+            } else {
+                first_new = i
+            }
+        }
+    }
+    if first_new < last {
+        for i in first_new..last {
+            std.sys.Fs.create_dir(paths[i]) catch { std.sys.IoError { .. } => fail DocError.Io }
+        }
+    }
+    let bytes = std.bytes.of_str("$text\n")
+    std.sys.Fs.write_atomic(paths[last], bytes) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        save_doc(root, raw, text)?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The index of the first space in `s`, or `s.len()` when there is none.
+fn first_space(s: str) -> u64 {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) != ' ' {
+        i += 1
+    }
+    i
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest = line[4..]
+            let sp = first_space(rest)
+            if sp == rest.len() {
+                out.push("err command\n")
+            } else {
+                let reply = put(root, rest[0..sp], rest[sp + 1..rest.len()])
+                out.push("$reply\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

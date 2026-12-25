@@ -1,0 +1,67 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// The reply to one command other than `root`. A line that is not a command is `err command`.
+pub fn reply(root: str, line: str) -> str needs { std.sys.Fs } {
+    if line.starts_with("get ") {
+        get(root, line[4..])
+    } else if line.starts_with("put ") {
+        let rest: str = line[4..].clone()
+        match cut(rest) {
+            .Some((path, text)) => put(root, path, text),
+            .None => "err command",
+        }
+    } else if line.starts_with("link ") {
+        let rest: str = line[5..].clone()
+        match cut(rest) {
+            .Some((path, target)) => make_link(root, path, target),
+            .None => "err command",
+        }
+    } else if line.starts_with("move ") {
+        let rest: str = line[5..].clone()
+        match cut(rest) {
+            .Some((from, to)) => rename_entry(root, from, to),
+            .None => "err command",
+        }
+    } else {
+        "err command"
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if !line.is_empty() {
+            let r = reply(root, line)
+            out.push("$r\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

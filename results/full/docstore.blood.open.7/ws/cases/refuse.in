@@ -1,0 +1,24 @@
+root @ROOT@
+get reports/2026/q3.txt
+get ./reports/2026/q3.txt
+get .\reports\2026\q3.txt
+get reports\2026\q3.txt
+get reports//2026/q3.txt
+get /etc/passwd
+get ../outside.txt
+get ..\outside.txt
+get reports/2026/
+get reports/2026/q3.txt/x
+get reports/2026
+get a/b/c/d/e/f.txt
+get C:\x.txt
+get ./
+get .
+get reports/2026/q3.txt 
+put reports/2026 hi
+put reports/2026/q3.txt/x hi
+put a/b/c/d/e/f.txt hi
+put ../outside.txt hi
+put notes/x.txt
+put
+get reports/2026/q3.txt

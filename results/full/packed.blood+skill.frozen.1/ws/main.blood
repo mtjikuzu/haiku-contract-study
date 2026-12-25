@@ -1,0 +1,175 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+/// Why a message is refused. The reply is `err` and the name in lower case.
+@derive(Copy) pub enum Fault { Truncated, TooLong, BadType, Checksum, Packed, TooBig }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Fault) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Checksum => "checksum",
+        .Packed => "packed",
+        .TooBig => "toobig",
+    }
+}
+
+/// A base-128 number of at most 4 bytes: 7 bits per byte, lowest first, top bit set on every byte
+/// but the last. It is read from `at` and must end before `end`. `at` moves past it.
+pub fn varint(buf: [u8], mut at: u64, end: u64) -> u64 fails { Fault } {
+    let value: u64 = 0
+    let scale: u64 = 1
+    let count: u64 = 0
+    let more = true
+    while more {
+        if at >= end || count == 4 { fail Fault.Packed }
+        let b = buf[at]
+        value = value + (b & 127).to_u64() * scale
+        scale = scale * 128
+        at += 1
+        count += 1
+        more = b >= 128
+    }
+    value
+}
+
+/// Unpacks the blocks of a packed group. They must produce exactly `size` bytes.
+pub fn unpack(body: [u8], size: u64) -> Vec<u8> fails { Fault } {
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < body.len() {
+        let b = body[at]
+        at += 1
+        if b < 128 {
+            let n = b.to_u64() + 1
+            if body.len() - at < n || out.len() + n > size { fail Fault.Packed }
+            for j in 0..n { out.push(body[at + j]) }
+            at += n
+        } else {
+            let count = (b & 127).to_u64() + 3
+            let dist = varint(body, mut at, body.len())?
+            if dist == 0 || dist > out.len() || out.len() + count > size { fail Fault.Packed }
+            for _ in 0..count {
+                let byte = out[out.len() - dist]
+                out.push(byte)
+            }
+        }
+    }
+    if out.len() != size { fail Fault.Packed }
+    out
+}
+
+/// `sum` plus the bytes `lo..hi` of `buf`, kept below 2^32.
+pub fn add_bytes(sum: u64, buf: [u8], lo: u64, hi: u64) -> u64 {
+    let total = sum
+    for i in lo..hi {
+        total = (total + buf[i].to_u64()) & 4294967295u64
+    }
+    total
+}
+
+pub fn push_hex(mut out: std.bytes.Bytes, bytes: [u8]) {
+    let digits = "0123456789abcdef"
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+}
+
+/// Parses the fields in `src[start..end]` as one row, written to `out` with single spaces between
+/// fields. `depth` counts the groups around this row. `total` adds up the sizes of all packed
+/// groups so far.
+pub fn parse_row(src: [u8], start: u64, end: u64, depth: u64, mut total: u64, mut out: std.bytes.Bytes) fails { Fault } {
+    let at = start
+    let sum: u64 = 0
+    while at < end {
+        if at > start { out.push_byte(' ') }
+        let kind = src[at]
+        if kind == 0 || kind > 10 { fail Fault.BadType }
+        if (kind == 8 || kind == 9) && depth >= 4 { fail Fault.BadType }
+        if end - at < 2 { fail Fault.Truncated }
+        let lead = src[at + 1]
+        let len = lead.to_u64()
+        let vs = at + 2
+        if lead >= 128 {
+            let n = (lead & 127).to_u64()
+            if n < 1 || n > 4 { fail Fault.TooLong }
+            if end - at < 2 + n { fail Fault.Truncated }
+            len = 0
+            for j in 0..n { len = len * 256 + src[at + 2 + j].to_u64() }
+            vs = at + 2 + n
+        }
+        let limit: u64 = if kind == 7 { 4096 } else { 1024 }
+        if len > limit { fail Fault.TooLong }
+        if end - vs < len { fail Fault.Truncated }
+        let ve = vs + len
+
+        if kind == 8 {
+            out.push_str("8:[")
+            parse_row(src, vs, ve, depth + 1, mut total, mut out)?
+            out.push_byte(']')
+        } else if kind == 9 {
+            let p = vs
+            let size = varint(src, mut p, ve)?
+            total = total + size
+            if total > 65536 { fail Fault.TooBig }
+            let body = read_bytes(src, p, FieldLen(ve - p))
+            let unpacked = unpack(body, size)?
+            out.push_str("9:[")
+            parse_row(unpacked, 0, unpacked.len(), depth + 1, mut total, mut out)?
+            out.push_byte(']')
+        } else if kind == 10 {
+            if len != 4 { fail Fault.Checksum }
+            let want: u64 = 0
+            for j in 0..4 { want = want * 256 + src[vs + j].to_u64() }
+            if want != sum { fail Fault.Checksum }
+            out.push_str("10:4:")
+            push_hex(mut out, read_bytes(src, vs, FieldLen(4)))
+        } else {
+            out.push_str("${kind}:${len}:")
+            let head: u64 = if len < 8 { len } else { 8 }
+            push_hex(mut out, read_bytes(src, vs, FieldLen(head)))
+        }
+        sum = add_bytes(sum, src, at, ve)
+        at = ve
+    }
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        let out = std.bytes.Bytes.new()
+        out.push_str("ok")
+        if bytes.len() > 0 { out.push_byte(' ') }
+        let total: u64 = 0
+        parse_row(bytes, 0, bytes.len(), 0, mut total, mut out)?
+        out.to_str() ?? ""
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

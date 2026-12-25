@@ -1,0 +1,130 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Turn a client path such as `reports/2026/q3.txt` into its names: up to 4 folders, then the
+/// document. A `\` is read as `/`, and any leading `./` is dropped. Every name must pass the
+/// contract's `is_plain_name`, so `.`, `..` and empty names are refused.
+pub fn split_path(raw: str) -> Vec<str> fails { DocError } {
+    let p = raw.replace("\\", "/")
+    let start: u64 = 0
+    while p[start..].starts_with("./") {
+        start = start + 2
+    }
+    let rest: str = p[start..].clone()
+    let parts = rest.split("/")
+    if parts.len() > 5 { fail DocError.Refused }
+    for part in parts.clone() {
+        if !is_plain_name(part) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// Walk the folders in `parts` (all but the last name) under `root` for reading. Each one must be
+/// a real folder, not a symlink. Anything else on the way means the document is missing.
+fn existing_folder(root: str, parts: Vec<str>) -> str needs { std.sys.Fs } fails { DocError } {
+    let path: str = root.clone()
+    for i in 0..parts.len() - 1 {
+        path = "$path/${parts[i]}"
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+        if st.kind is .Symlink { fail DocError.Refused }
+        if !(st.kind is .Dir) { fail DocError.Missing }
+    }
+    path
+}
+
+/// Walk the folders in `parts` under `root` for writing, creating any that are missing. A symlink,
+/// or anything that is not a folder, is refused and nothing is followed.
+fn make_folders(root: str, parts: Vec<str>) -> str needs { std.sys.Fs } fails { DocError } {
+    let path: str = root.clone()
+    for i in 0..parts.len() - 1 {
+        path = "$path/${parts[i]}"
+        let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if !there {
+            std.sys.Fs.create_dir_mode(path, 493u32) catch { std.sys.IoError { .. } => fail DocError.Io }
+        } else {
+            let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+            if !(st.kind is .Dir) { fail DocError.Refused }
+        }
+    }
+    path
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = split_path(raw)?
+        let folder = existing_folder(root, parts.clone())?
+        let text = read_doc(folder, doc_name(parts[parts.len() - 1].clone())?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Save `text` and a newline as the document at `raw`, creating missing folders and replacing an
+/// older version. A symlink or folder at the document's own place is refused.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = split_path(raw)?
+        let folder = make_folders(root, parts.clone())?
+        let name: str = doc_name(parts[parts.len() - 1].clone())?.clone()
+        let path = "$folder/$name"
+        let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if there {
+            let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+            if !(st.kind is .File) { fail DocError.Refused }
+        }
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("$text\n")) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest: str = line[4..].clone()
+            let pieces = rest.split(" ")
+            if pieces.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let reply = put(root, pieces[0].clone(), rest[pieces[0].len() + 1..].clone())
+                out.push("$reply\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

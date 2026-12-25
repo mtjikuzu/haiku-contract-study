@@ -1,0 +1,271 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// How many links one command may follow.
+const MAX_LINKS: u64 = 8
+
+/// How many names a customer path may have.
+const MAX_NAMES: u64 = 8
+
+/// Counts the links one command has followed so far.
+struct Budget { links: u64 }
+
+/// What a name stands for once links are followed. Folders are physical: they are paths
+/// relative to the store folder ("" is the store itself) and never pass through a symlink.
+pub enum Found {
+    Dir(str),
+    File(str, str),
+    Other,
+}
+
+/// The path of `name` inside the physical folder `folder`.
+fn join(folder: str, name: str) -> str {
+    if folder.is_empty() { name.clone() } else { "${folder}/${name}" }
+}
+
+/// The absolute path of the physical path `rel` under the store folder `store`.
+fn abs_path(store: str, rel: str) -> str {
+    if rel.is_empty() { store.clone() } else { "${store}/${rel}" }
+}
+
+/// The physical folder above a non-empty physical folder.
+fn parent(folder: str) -> str {
+    let p = std.text.rsplit_once(folder, "/") ?? std.text.Pair { before: "", after: folder.clone() }
+    p.before
+}
+
+/// The 1 to 8 names of a customer path, each a plain name. Anything else is refused.
+fn path_names(raw: str) -> std.Vec<str> fails { DocError } {
+    let names = std.text.split(raw, "/")
+    if names.len() > MAX_NAMES { fail DocError.Refused }
+    for i in 0..names.len() {
+        if !is_plain_name(names[i]) { fail DocError.Refused }
+    }
+    names
+}
+
+/// The parts of a link's text. Each must be `.`, `..` or a plain name, or the link is refused.
+fn link_parts(text: str) -> std.Vec<str> fails { DocError } {
+    let parts = std.text.split(text, "/")
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if p != "." && p != ".." && !is_plain_name(p) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// Whether anything stands at `path`, a dangling symlink included.
+fn exists_io(path: str) -> bool needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// The physical store folder: the root with its symlinks followed. The root must be an existing folder.
+fn store_of(root: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let store = std.sys.Fs.resolve(root) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    let st = std.sys.Fs.stat(store) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    if !(st.kind is .Dir) { fail DocError.Missing }
+    store
+}
+
+/// Looks up `name` (`.`, `..` or a plain name) in the physical folder `folder`, following a symlink.
+fn find(store: str, folder: str, name: str, mut b: Budget) -> Found needs { std.sys.Fs } fails { DocError } {
+    if name == "." { return Found.Dir(folder.clone()) }
+    if name == ".." {
+        if folder.is_empty() { fail DocError.Refused }
+        return Found.Dir(parent(folder))
+    }
+    let path = abs_path(store, join(folder, name))
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    if st.kind is .Dir { return Found.Dir(join(folder, name)) }
+    if st.kind is .File { return Found.File(folder.clone(), name.clone()) }
+    if st.kind is .Symlink {
+        b.links += 1
+        if b.links > MAX_LINKS { fail DocError.Refused }
+        let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+        return follow(store, folder, text, mut b)?
+    }
+    Found.Other
+}
+
+/// Follows the text of a link that sits in the physical folder `folder`.
+fn follow(store: str, folder: str, text: str, mut b: Budget) -> Found needs { std.sys.Fs } fails { DocError } {
+    let parts = link_parts(text)?
+    let cur = folder.clone()
+    for i in 0..parts.len() {
+        let found = find(store, cur, parts[i], mut b)?
+        if i + 1 == parts.len() { return found }
+        match found {
+            .Dir(d) => cur = d,
+            _ => fail DocError.Missing,
+        }
+    }
+    fail DocError.Missing
+}
+
+/// Walks the first `count` names of a customer path from the store and returns the physical folder
+/// they reach. A name that is not a folder is missing. With `create`, a name that stands for
+/// nothing is made into a folder.
+fn walk(store: str, names: std.Vec<str>, count: u64, create: bool, mut b: Budget) -> str needs { std.sys.Fs } fails { DocError } {
+    let cur = ""
+    for i in 0..count {
+        let name = names[i]
+        let path = abs_path(store, join(cur, name))
+        if create && !exists_io(path)? {
+            std.sys.Fs.make_dir_all(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+            cur = join(cur, name)
+        } else {
+            match find(store, cur, name, mut b)? {
+                .Dir(d) => cur = d,
+                _ => fail DocError.Missing,
+            }
+        }
+    }
+    cur
+}
+
+/// Reads the document `raw`, following links.
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        let store = store_of(root)?
+        let last = names.len() - 1
+        let b = Budget { links: 0 }
+        let folder = walk(store, names, last, false, mut b)?
+        match find(store, folder, names[last], mut b)? {
+            .File(f, n) => {
+                let text = read_doc(abs_path(store, f), doc_name(n)?)?
+                "ok ${text.trim()}"
+            },
+            _ => "err missing",
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Saves `text` and a newline as the document `raw`, following links to folders. Folders that
+/// do not exist are made. A link or folder that already has the name is refused.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        let store = store_of(root)?
+        let last = names.len() - 1
+        let b = Budget { links: 0 }
+        let folder = walk(store, names, last, true, mut b)?
+        let path = abs_path(store, join(folder, names[last]))
+        if exists_io(path)? {
+            let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+            if !(st.kind is .File) { fail DocError.Refused }
+        }
+        std.sys.Fs.write(path, std.bytes.of_str("${text}\n")) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Makes `raw` a symbolic link holding the text `target`. Creates no folders.
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let store = store_of(root)?
+        let last = names.len() - 1
+        let b = Budget { links: 0 }
+        let folder = walk(store, names, last, false, mut b)?
+        let path = abs_path(store, join(folder, names[last]))
+        if exists_io(path)? { fail DocError.Refused }
+        std.sys.Fs.symlink(target, path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Renames the document, link or folder `from` to `to`. The last name of each is taken as it is.
+pub fn move_path(root: str, from_raw: str, to_raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let from = path_names(from_raw)?
+        let to = path_names(to_raw)?
+        let store = store_of(root)?
+        let b = Budget { links: 0 }
+
+        let from_last = from.len() - 1
+        let from_folder = walk(store, from, from_last, false, mut b)?
+        let from_rel = join(from_folder, from[from_last])
+        let from_path = abs_path(store, from_rel)
+        if !exists_io(from_path)? { fail DocError.Missing }
+        let from_st = std.sys.Fs.stat(from_path) catch { std.sys.IoError { .. } => fail DocError.Io }
+
+        let to_last = to.len() - 1
+        let to_folder = walk(store, to, to_last, false, mut b)?
+        let to_path = abs_path(store, join(to_folder, to[to_last]))
+        if exists_io(to_path)? { fail DocError.Refused }
+        if from_st.kind is .Dir && (to_folder == from_rel || to_folder.starts_with("${from_rel}/")) {
+            fail DocError.Refused
+        }
+
+        std.sys.Fs.rename(from_path, to_path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("${reply}\n")
+        } else if line.starts_with("put ") {
+            let rest = split_first(line[4..].clone())
+            let reply = put(root, rest.before, rest.after)
+            out.push("${reply}\n")
+        } else if line.starts_with("link ") {
+            let rest = split_first(line[5..].clone())
+            let reply = link(root, rest.before, rest.after)
+            out.push("${reply}\n")
+        } else if line.starts_with("move ") {
+            let rest = split_first(line[5..].clone())
+            let reply = move_path(root, rest.before, rest.after)
+            out.push("${reply}\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+/// Splits a command's arguments at the first space. Without a space, the second part is empty.
+fn split_first(rest: str) -> std.text.Pair {
+    let p = std.text.split_once(rest, " ") ?? std.text.Pair { before: rest.clone(), after: "" }
+    std.text.Pair { before: p.before.clone(), after: p.after.clone() }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

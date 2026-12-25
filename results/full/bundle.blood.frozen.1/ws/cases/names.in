@@ -1,0 +1,16 @@
+root @ROOT@
+get reports/2026/q3.txt/x
+get a/b/c/d/e/f/g/h
+get x1/x2/x3/x4/x5/x6/x7/x8
+get x1/x2/x3/x4/x5/x6/x7/x8/x9
+get .hidden
+get a/../hello.txt
+put a/b/c/deep.txt/z text
+put hello.txt/z text
+link hello2 /etc/passwd
+link hello2 hello.txt
+link hello2 hello.txt
+move a a
+move nope ../x
+get a/b/c/deep.txt
+get hello2

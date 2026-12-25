@@ -1,0 +1,16 @@
+root @ROOT@
+link loop1 loop2
+link loop2 loop1
+get loop1
+put loop1 x
+link up ..
+get up/hello.txt
+link a/esc ../../hello.txt
+get a/esc
+link a/w ../reports
+get a/w/2026/q3.txt
+move a/b a/b/c/into
+move loop1 a/b/c/loop1x
+get a/b/c/loop1x
+get a/b/c/deep.txt
+get a/b/x/../c

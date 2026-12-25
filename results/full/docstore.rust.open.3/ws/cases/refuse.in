@@ -1,0 +1,12 @@
+root @ROOT@
+get ../hello.txt
+get /hello.txt
+get a/b/c/d/e/x.txt
+get linkdir/x.txt
+get escape.txt
+put ../evil.txt hi
+put linkdir/x.txt hi
+put escape.txt hi
+put reports/2026 hi
+put a/b/c/d/e/x.txt hi
+put only-path

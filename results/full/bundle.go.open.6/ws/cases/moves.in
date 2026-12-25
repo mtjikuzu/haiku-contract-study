@@ -1,0 +1,13 @@
+root @ROOT@
+move lk lk2
+get lk
+get lk2/deep.txt
+move gone gone2
+get gone2
+move a lk2/x
+move hello.txt lk2/hi.txt
+get a/b/c/hi.txt
+get hello.txt
+move nope lk2/zz
+move lk2 a/b/c/self
+get a/b/c/self/deep.txt

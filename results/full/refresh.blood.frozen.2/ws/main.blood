@@ -1,0 +1,236 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+/// Why a command or a token is refused. The helpers below report `TokenError`; `parse` maps it.
+@derive(Copy)
+pub enum Reject { Malformed, Algorithm, Signature, Expired, Unknown, Type, Audience, Revoked, Reused }
+
+/// A token that passed every check: its subject and the login (family) it belongs to.
+pub struct Good { pub sub: str, pub fam: str }
+
+/// What the checker remembers between commands.
+pub struct Store {
+    pub service: str,
+    pub secrets: Map<str, str>,   // kid -> secret
+    pub retired: Map<str, u64>,   // kid -> AT, from `retire`
+    pub cutoffs: Map<str, u64>,   // subject -> NOW of its latest `logout`
+    pub revoked: Map<str, bool>,  // family key -> true once a refresh token was reused
+    pub used: Map<str, bool>,     // family key + refresh id -> true once spent
+}
+
+/// The parts of a token whose structure is sound. Its signature is not checked yet.
+pub struct Parsed {
+    pub alg: str,
+    pub kid: str,
+    pub signed: str,
+    pub tag: Vec<u8>,
+    pub sub: str,
+    pub typ: str,
+    pub aud: str,
+    pub fam: str,
+    pub id: str,
+    pub iat: u64,
+    pub exp: u64,
+}
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn label(r: Reject) -> str {
+    match r {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Unknown => "unknown",
+        .Type => "type",
+        .Audience => "audience",
+        .Revoked => "revoked",
+        .Reused => "reused",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// Splits a token and reads its fields. Every failure here is `Malformed`.
+fn parse_parts(token: str) -> Parsed fails { TokenError } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    let typ = field(payload, "typ")?
+    if typ != "access" && typ != "refresh" { fail TokenError.Malformed }
+    let iat = number(field(payload, "iat")?)?
+    let exp = number(field(payload, "exp")?)?
+    if iat > exp { fail TokenError.Malformed }
+    let id = ""
+    if typ == "refresh" { id = field(payload, "id")? }
+    Parsed {
+        alg: field(header, "alg")?,
+        kid: field(header, "kid")?,
+        signed: "${parts[0]}.${parts[1]}",
+        tag,
+        sub: field(payload, "sub")?,
+        typ,
+        aud: field(payload, "aud")?,
+        fam: field(payload, "fam")?,
+        id,
+        iat,
+        exp,
+    }
+}
+
+pub fn parse(token: str) -> Parsed fails { Reject } {
+    try { parse_parts(token)? } catch { e => fail Reject.Malformed }
+}
+
+pub fn parse_now(s: str) -> u64 fails { Reject } {
+    try { number(s)? } catch { e => fail Reject.Malformed }
+}
+
+/// Names a login by its subject and family. Each part is prefixed by its length, so no two pairs collide.
+pub fn family_key(sub: str, fam: str) -> str {
+    "${sub.len()}:${sub}${fam.len()}:${fam}"
+}
+
+/// Checks a token of type `want` ("access" or "refresh") at time `now`. A refresh token is spent
+/// only once it has passed every check, so a refused token is never used up.
+pub fn check(mut st: Store, now: u64, token: str, want: str) -> Good fails { Reject } {
+    let t = parse(token)?
+    if t.alg != "HS256" { fail Reject.Algorithm }
+    let .Some(secret) = st.secrets.lookup(t.kid.clone()) else { fail Reject.Unknown }
+    if t.tag.len() != 32 { fail Reject.Signature }
+    if !mac_ok(Key(secret.clone()), t.signed, t.tag) { fail Reject.Signature }
+    match st.retired.lookup(t.kid.clone()) {
+        .Some(at) => { if t.iat >= at { fail Reject.Unknown } }
+        .None => {}
+    }
+    if t.typ != want { fail Reject.Type }
+    if t.aud != st.service { fail Reject.Audience }
+    if t.exp <= now { fail Reject.Expired }
+    match st.cutoffs.lookup(t.sub.clone()) {
+        .Some(cut) => { if t.iat <= cut { fail Reject.Revoked } }
+        .None => {}
+    }
+    let fam = family_key(t.sub, t.fam)
+    if st.revoked.contains(fam.clone()) { fail Reject.Revoked }
+    if want == "refresh" {
+        let spent = "${fam}${t.id}"
+        if st.used.contains(spent.clone()) {
+            st.revoked.insert(fam, true)
+            fail Reject.Reused
+        }
+        st.used.insert(spent, true)
+    }
+    Good { sub: t.sub, fam: t.fam }
+}
+
+/// The reply to `verify` (access tokens) or `refresh` (refresh tokens).
+pub fn answer(mut st: Store, now_text: str, token: str, want: str) -> str {
+    try {
+        let g = check(mut st, parse_now(now_text)?, token, want)?
+        if want == "refresh" { "ok ${g.sub} ${g.fam}" } else { "ok ${g.sub}" }
+    } catch {
+        e => "err ${label(e)}",
+    }
+}
+
+pub fn retire_reply(mut st: Store, kid: str, at: str) -> str {
+    let n = std.num.parse_u64(at) catch {
+        std.Malformed { .. } => return "err command",
+        std.Overflow { .. } => return "err command",
+    }
+    st.retired.insert(kid.clone(), n)
+    ""
+}
+
+pub fn logout_reply(mut st: Store, now: str, sub: str) -> str {
+    let at = std.num.parse_u64(now) catch {
+        std.Malformed { .. } => return "err command",
+        std.Overflow { .. } => return "err command",
+    }
+    let cut = at
+    match st.cutoffs.lookup(sub.clone()) {
+        .Some(old) => { if old > at { cut = old } }
+        .None => {}
+    }
+    st.cutoffs.insert(sub.clone(), cut)
+    ""
+}
+
+/// The reply to one command line. "" means the command has no reply.
+pub fn command(mut st: Store, line: str) -> str {
+    let w = line.split(" ")
+    if w.len() == 3 && w[0] == "verify" { return answer(mut st, w[1], w[2], "access") }
+    if w.len() == 3 && w[0] == "refresh" { return answer(mut st, w[1], w[2], "refresh") }
+    if w.len() == 3 && w[0] == "key" {
+        if w[2].len() < 16 { return "err command" }
+        st.secrets.insert(w[1].clone(), w[2].clone())
+        let _ = st.retired.remove(w[1].clone())
+        return ""
+    }
+    if w.len() == 3 && w[0] == "retire" { return retire_reply(mut st, w[1], w[2]) }
+    if w.len() == 3 && w[0] == "logout" { return logout_reply(mut st, w[1], w[2]) }
+    if w.len() == 2 && w[0] == "service" {
+        st.service = w[1].clone()
+        return ""
+    }
+    if line.is_empty() { "" } else { "err command" }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = Store {
+            service: "main",
+            secrets: Map.new(),
+            retired: Map.new(),
+            cutoffs: Map.new(),
+            revoked: Map.new(),
+            used: Map.new(),
+        }
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = command(mut st, line)
+            if !reply.is_empty() { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

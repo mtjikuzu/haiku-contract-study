@@ -1,0 +1,49 @@
+/// The contract of the document store: what a name is, how a path is read, and what a link may say.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// A customer's path: 1 to 8 plain names with `/` between them. Anything else is refused.
+pub fn parse_path(s: str) -> Vec<str> fails { DocError } {
+    let names = s.split("/")
+    if names.len() == 0 || names.len() > 8 { fail DocError.Refused }
+    for i in 0..names.len() {
+        if !is_plain_name(names[i]) { fail DocError.Refused }
+    }
+    names
+}
+
+/// The parts of a link's text: each is `.`, `..` or a plain name. Any other part, including an
+/// empty one (an absolute or trailing `/`), refuses the link when it is used.
+pub fn link_parts(text: str) -> Vec<str> fails { DocError } {
+    let parts = text.split("/")
+    if parts.len() == 0 { fail DocError.Refused }
+    for i in 0..parts.len() {
+        let p = parts[i].clone()
+        if p != "." && p != ".." && !is_plain_name(p) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// Cut `s` at its first space: the text before it and the text after it, or `None` if there is no space.
+pub fn cut(s: str) -> Option<(str, str)> {
+    for i in 0..s.len() {
+        if s.byte(i) == ' ' {
+            let before: str = s[0..i].clone()
+            let after: str = s[i + 1..].clone()
+            return .Some((before, after))
+        }
+    }
+    .None
+}

@@ -1,0 +1,15 @@
+root @ROOT@
+get a/b/c/d/e/deep.txt
+get ../hello.txt
+get ..\hello.txt
+get /etc/passwd
+get escape/x.txt
+get escape
+get hello.txt/x
+put escape/x.txt hi
+put a/b/c/d/e/f.txt hi
+put .hidden/x hi
+put hello.txt/x hi
+put notes\win\a.txt back slash
+get notes/win/a.txt
+put nothing

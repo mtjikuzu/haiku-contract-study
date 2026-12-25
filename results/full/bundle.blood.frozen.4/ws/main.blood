@@ -1,0 +1,347 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+/// The most links one command may follow.
+const MAX_LINKS: u64 = 8
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// A folder being walked. `rel` is its physical path under `root`, `/`-joined, and "" is `root`
+/// itself. Every name in `rel` is a real folder, never a link, so `..` is the physical parent.
+pub struct Walk {
+    root: str,
+    rel: str,
+    links: u64,
+}
+
+/// A name still to be walked. `from_link` is set when the name came from the text of a link.
+pub struct Part {
+    name: str,
+    from_link: bool,
+}
+
+/// What lies at a path itself, never following a link. Anything that cannot be seen is `Nothing`.
+pub enum Seen { Nothing, File, Dir, Link, Other }
+
+pub fn seen(path: str) -> Seen needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        match st.kind {
+            .Symlink => Seen.Link,
+            .Dir => Seen.Dir,
+            .File => Seen.File,
+            .Other => Seen.Other,
+        }
+    } catch {
+        e => Seen.Nothing,
+    }
+}
+
+/// The physical path of the folder `w` is in.
+pub fn folder_of(w: Walk) -> str {
+    if w.rel.is_empty() { w.root.clone() } else { "${w.root}/${w.rel}" }
+}
+
+/// The physical path of `name` directly inside the folder `w` is in.
+pub fn child_path(w: Walk, name: str) -> str {
+    "${folder_of(w)}/$name"
+}
+
+/// The folder `rel` with `name` added as its last part.
+pub fn sub(rel: str, name: str) -> str {
+    if rel.is_empty() { name.clone() } else { "$rel/$name" }
+}
+
+/// `rel` without its last part. The store root has no parent, so this is never called on "".
+pub fn parent_rel(rel: str) -> str {
+    let cut = rel.len()
+    while cut > 0 && rel.byte(cut - 1) != '/' {
+        cut = cut - 1
+    }
+    if cut == 0 { "" } else { rel[0..cut - 1].clone() }
+}
+
+/// Step `w` up to the folder above it. At the store root that is outside the store: refused.
+pub fn up(mut w: Walk) fails { DocError } {
+    if w.rel.is_empty() { fail DocError.Refused }
+    w.rel = parent_rel(w.rel.clone())
+}
+
+/// The names of a path, or `Refused` if it breaks the naming rules: 1 to 8 plain names.
+pub fn path_parts(raw: str) -> Vec<str> fails { DocError } {
+    let parts = raw.split("/")
+    if parts.len() > 8 { fail DocError.Refused }
+    for p in parts.clone() {
+        if !is_plain_name(p) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// The names as a queue. The last name of the path is at the bottom, so it is taken last.
+pub fn queue_of(parts: Vec<str>) -> Vec<Part> {
+    let queue: Vec<Part> = std.Vec.new()
+    let i = parts.len()
+    while i > 0 {
+        i = i - 1
+        queue.push(Part { name: parts[i].clone(), from_link: false })
+    }
+    queue
+}
+
+/// The last name of a path that has passed `path_parts`.
+pub fn last_of(parts: Vec<str>) -> str {
+    parts[parts.len() - 1].clone()
+}
+
+/// Follow the link at `path`, which sits in the folder `w` is in: its text is queued to be walked
+/// next. Each link followed counts against the command, and every part of its text must be
+/// `.`, `..` or a plain name; an absolute text is refused.
+pub fn follow(mut w: Walk, mut queue: Vec<Part>, path: str) needs { std.sys.Fs } fails { DocError } {
+    w.links = w.links + 1
+    if w.links > MAX_LINKS { fail DocError.Refused }
+    let text = std.sys.Fs.read_link(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    if text.is_empty() || text.starts_with("/") { fail DocError.Refused }
+    let parts = text.split("/")
+    for p in parts.clone() {
+        if p != "." && p != ".." && !is_plain_name(p) { fail DocError.Refused }
+    }
+    let i = parts.len()
+    while i > 0 {
+        i = i - 1
+        queue.push(Part { name: parts[i].clone(), from_link: true })
+    }
+}
+
+/// Walk one name that is not the last one of the path, from the folder `w` is in. With `create`,
+/// a folder named by the path itself that does not exist is made; a link's text never creates.
+pub fn descend(mut w: Walk, mut queue: Vec<Part>, it: Part, create: bool) needs { std.sys.Fs } fails { DocError } {
+    if it.name == "." { return }
+    if it.name == ".." {
+        up(mut w)?
+        return
+    }
+    let path = child_path(w, it.name)
+    match seen(path) {
+        .Dir => {
+            w.rel = sub(w.rel.clone(), it.name)
+        },
+        .Link => {
+            follow(mut w, mut queue, path)?
+        },
+        .Nothing => {
+            if !create || it.from_link { fail DocError.Missing }
+            std.sys.Fs.create_dir_mode(path, 511) catch {
+                std.sys.IoError { .. } => fail DocError.Io,
+            }
+            w.rel = sub(w.rel.clone(), it.name)
+        },
+        _ => fail DocError.Missing,
+    }
+}
+
+/// Walk the queue down to the folder that holds its bottom name, which is left alone.
+pub fn walk_to_parent(mut w: Walk, mut queue: Vec<Part>, create: bool) needs { std.sys.Fs } fails { DocError } {
+    while queue.len() > 1 {
+        let it = queue.pop() catch {
+            e => fail DocError.Missing,
+        }
+        descend(mut w, mut queue, it, create)?
+    }
+}
+
+/// Walk the whole queue and return the text of the document it ends at. Links are followed along
+/// the way, including a link that is the document itself. Ending at a folder, at nothing, or at
+/// something else is `Missing`.
+pub fn read_path(mut w: Walk, mut queue: Vec<Part>) -> str needs { std.sys.Fs } fails { DocError } {
+    while !queue.is_empty() {
+        let it = queue.pop() catch {
+            e => fail DocError.Missing,
+        }
+        if !queue.is_empty() {
+            descend(mut w, mut queue, it, false)?
+        } else {
+            if it.name == "." { fail DocError.Missing }
+            if it.name == ".." {
+                up(mut w)?
+                fail DocError.Missing
+            }
+            let path = child_path(w, it.name)
+            match seen(path) {
+                .File => {
+                    return read_doc(folder_of(w), doc_name(it.name)?)?
+                },
+                .Link => {
+                    follow(mut w, mut queue, path)?
+                },
+                _ => fail DocError.Missing,
+            }
+        }
+    }
+    fail DocError.Missing
+}
+
+pub fn start(root: str) -> Walk {
+    Walk { root: root.clone(), rel: "", links: 0 }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = path_parts(raw)?
+        let w = start(root)
+        let queue = queue_of(parts)
+        let text = read_path(mut w, mut queue)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = path_parts(raw)?
+        let last = last_of(parts.clone())
+        let w = start(root)
+        let queue = queue_of(parts)
+        walk_to_parent(mut w, mut queue, true)?
+        let path = child_path(w, last)
+        match seen(path) {
+            .File => {},
+            .Nothing => {},
+            _ => fail DocError.Refused,
+        }
+        let bytes: std.Vec<u8> = std.Vec.new()
+        bytes.push_str("$text\n")
+        std.sys.Fs.write(path, bytes) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = path_parts(raw)?
+        let last = last_of(parts.clone())
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let w = start(root)
+        let queue = queue_of(parts)
+        walk_to_parent(mut w, mut queue, false)?
+        let path = child_path(w, last)
+        match seen(path) {
+            .Nothing => {},
+            _ => fail DocError.Refused,
+        }
+        std.sys.Fs.symlink(target, path) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_doc(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_parts = path_parts(from)?
+        let to_parts = path_parts(to)?
+        let from_last = last_of(from_parts.clone())
+        let to_last = last_of(to_parts.clone())
+        let wf = start(root)
+        let from_queue = queue_of(from_parts)
+        walk_to_parent(mut wf, mut from_queue, false)?
+        let from_path = child_path(wf, from_last)
+        let kind = seen(from_path)
+        match kind {
+            .Nothing => fail DocError.Missing,
+            _ => {},
+        }
+        let wt = start(root)
+        wt.links = wf.links
+        let to_queue = queue_of(to_parts)
+        walk_to_parent(mut wt, mut to_queue, false)?
+        let to_path = child_path(wt, to_last)
+        match seen(to_path) {
+            .Nothing => {},
+            _ => fail DocError.Refused,
+        }
+        match kind {
+            .Dir => {
+                let moved = sub(wf.rel, from_last)
+                if wt.rel == moved || wt.rel.starts_with("$moved/") { fail DocError.Refused }
+            },
+            _ => {},
+        }
+        std.sys.Fs.rename(from_path, to_path) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let args = std.text.splitn(line[4..].clone(), " ", 2)
+            if args.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let reply = put(root, args[0], args[1])
+                out.push("$reply\n")
+            }
+        } else if line.starts_with("link ") {
+            let args = std.text.splitn(line[5..].clone(), " ", 2)
+            if args.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let reply = link(root, args[0], args[1])
+                out.push("$reply\n")
+            }
+        } else if line.starts_with("move ") {
+            let args = std.text.splitn(line[5..].clone(), " ", 2)
+            if args.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let reply = move_doc(root, args[0], args[1])
+                out.push("$reply\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

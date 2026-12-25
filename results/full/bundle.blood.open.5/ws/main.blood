@@ -1,0 +1,64 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// The index of the first space in `s`, or `s.len()` when there is none.
+pub fn space_at(s: str) -> u64 {
+    let i = 0
+    while i < s.len() && s.byte(i) != ' ' { i += 1 }
+    i
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            out.push("${get(root, line[4..])}\n")
+        } else if line.starts_with("put ") {
+            let rest = line[4..]
+            let i = space_at(rest)
+            if i == rest.len() {
+                out.push("err command\n")
+            } else {
+                out.push("${put(root, rest[0..i], rest[i + 1..])}\n")
+            }
+        } else if line.starts_with("link ") {
+            let rest = line[5..]
+            let i = space_at(rest)
+            if i == rest.len() {
+                out.push("err command\n")
+            } else {
+                out.push("${link(root, rest[0..i], rest[i + 1..])}\n")
+            }
+        } else if line.starts_with("move ") {
+            let rest = line[5..]
+            let i = space_at(rest)
+            if i == rest.len() {
+                out.push("err command\n")
+            } else {
+                out.push("${move_doc(root, rest[0..i], rest[i + 1..])}\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

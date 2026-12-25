@@ -1,0 +1,101 @@
+/// The contract of the document store: what a document path is, and how one is read and written.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Split a customer path into its names: up to 4 folders, then the document.
+/// `/` and `\` both separate names, and one leading `./` or `.\` is allowed.
+/// Every name must be a plain name, so no empty name, `..`, or absolute path gets through.
+pub fn path_names(raw: str) -> std.Vec<str> fails { DocError } {
+    let dotted = raw.starts_with("./") || raw.starts_with(".\\")
+    let rel: str = if dotted { raw[2..].clone() } else { raw.clone() }
+    let names: std.Vec<str> = std.Vec.new()
+    for piece in std.text.split(rel, "/") {
+        for name in std.text.split(piece, "\\") {
+            if !is_plain_name(name) { fail DocError.Refused }
+            names.push(name.clone())
+        }
+    }
+    if names.len() > 5 { fail DocError.Refused }
+    names
+}
+
+/// What is at `path`, without following symlinks. `None` when nothing is there.
+fn kind_at(path: str) -> std.Option<std.sys.FileKind> needs { std.sys.Fs } fails { DocError } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => return .None,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    .Some { value: st.kind }
+}
+
+/// The folder that holds the document named by `names`, under `root`. Each folder on the way must
+/// be a real folder: a symlink or anything else is refused. A missing folder gives `None`, or is
+/// created when `make` is true.
+fn folder_of(root: str, names: std.Vec<str>, make: bool) -> std.Option<str> needs { std.sys.Fs } fails { DocError } {
+    let dir = root.clone()
+    for i in 0..(names.len() - 1) {
+        let next = "$dir/${names[i]}"
+        match kind_at(next)? {
+            .Some { value } => {
+                if value != std.sys.FileKind.Dir { fail DocError.Refused }
+            }
+            .None => {
+                if !make { return .None }
+                std.sys.Fs.create_dir(next) catch { std.sys.IoError { .. } => fail DocError.Io }
+            }
+        }
+        dir = next
+    }
+    .Some { value: dir }
+}
+
+/// Read the document at `raw` under `root`. Symlinks are refused.
+pub fn read_doc(root: str, raw: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let names = path_names(raw)?
+    let folder = match folder_of(root, names.clone(), false)? {
+        .Some { value } => value,
+        .None => fail DocError.Missing,
+    }
+    let path = "$folder/${names[names.len() - 1]}"
+    match kind_at(path)? {
+        .None => fail DocError.Missing,
+        .Some { value } => {
+            if value == std.sys.FileKind.Symlink { fail DocError.Refused }
+            if value == std.sys.FileKind.Dir { fail DocError.Missing }
+        }
+    }
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `raw` under `root`, creating missing folders and
+/// replacing an older version. Symlinks, and folders, at the document's own path are refused.
+pub fn write_doc(root: str, raw: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    let names = path_names(raw)?
+    let folder = match folder_of(root, names.clone(), true)? {
+        .Some { value } => value,
+        .None => fail DocError.Io,
+    }
+    let path = "$folder/${names[names.len() - 1]}"
+    match kind_at(path)? {
+        .None => {}
+        .Some { value } => {
+            if value != std.sys.FileKind.File { fail DocError.Refused }
+        }
+    }
+    std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}

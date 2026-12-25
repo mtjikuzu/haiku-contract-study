@@ -1,0 +1,130 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// The document at `names`, read through links. Its text, trimmed, or the reason it cannot be read.
+priv fn read_entry(root: str, names: Vec<str>) -> str needs { std.sys.Fs } fails { DocError } {
+    let at = walk(root, names, true, false)?
+    if !(at.kind is .File) { fail DocError.Missing }
+    std.sys.Fs.read_text(path_of(root, at.folder, at.name)) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let text = read_entry(root, names_of(raw)?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document at PATH. `rest` is the line after `put `.
+pub fn put_doc(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let words = rest.split(" ")
+    if words.len() < 2 { return "err command" }
+    let text = std.text.join(words.slice(1, words.len()), " ")
+    try {
+        let at = walk(root, names_of(words[0])?, false, true)?
+        if !(at.kind is .File | .Missing) { fail DocError.Refused }
+        std.sys.write_text(path_of(root, at.folder, at.name), "$text\n") catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: make PATH a symbolic link whose text is TARGET. `rest` is the line after `link `.
+pub fn link_doc(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let words = rest.split(" ")
+    if words.len() < 2 { return "err command" }
+    let target = std.text.join(words.slice(1, words.len()), " ")
+    try {
+        let names = names_of(words[0])?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let at = walk(root, names, false, false)?
+        if !(at.kind is .Missing) { fail DocError.Refused }
+        std.sys.Fs.symlink(target, path_of(root, at.folder, at.name)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: rename a document, a link or a folder. `rest` is the line after `move `.
+pub fn move_doc(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let words = rest.split(" ")
+    if words.len() < 2 { return "err command" }
+    let to_raw = std.text.join(words.slice(1, words.len()), " ")
+    try {
+        let from_names = names_of(words[0])?
+        let to_names = names_of(to_raw)?
+        let src = walk(root, from_names, false, false)?
+        if src.kind is .Missing { fail DocError.Missing }
+        let dst = walk(root, to_names, false, false)?
+        if !(dst.kind is .Missing) { fail DocError.Refused }
+        if src.kind is .Dir && within(dst.folder, down(src.folder, src.name)) {
+            fail DocError.Refused
+        }
+        std.sys.Fs.rename(path_of(root, src.folder, src.name), path_of(root, dst.folder, dst.name)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = put_doc(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let reply = link_doc(root, line[5..])
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let reply = move_doc(root, line[5..])
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

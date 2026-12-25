@@ -1,0 +1,23 @@
+root @ROOT@
+get ./link.txt
+get link.txt
+get linkdir/2026/q3.txt
+get escape/passwd
+get a/b/c/d/e/f.txt
+get ..\hello.txt
+get a/../hello.txt
+get a//b/c.txt
+get hello.txt/x
+get .
+put link.txt nope
+put linkdir/2026/new.txt nope
+put escape/x.txt nope
+put a/b/c/d/e/x.txt nope
+put reports/2026 x
+put hello.txt/x y
+put .hidden x
+put ok.txt
+put a/b/c/d/x.txt deep
+get a/b/c/d/x.txt
+get hello.txt
+get reports/2026/q3.txt

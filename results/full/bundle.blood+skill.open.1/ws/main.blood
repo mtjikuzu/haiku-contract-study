@@ -1,0 +1,62 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Split at the first space: the first word, and the rest (empty when there is no space).
+pub fn cut(rest: str) -> (str, str) {
+    for i in 0..rest.len() {
+        if rest.byte(i) == ' ' { return (rest[0..i].clone(), rest[i + 1..].clone()) }
+    }
+    (rest.clone(), "")
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let (path, text) = cut(line[4..].clone())
+            let reply = put(root, path, text)
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let (path, target) = cut(line[5..].clone())
+            let reply = link(root, path, target)
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let (from, to) = cut(line[5..].clone())
+            let reply = rename_entry(root, from, to)
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

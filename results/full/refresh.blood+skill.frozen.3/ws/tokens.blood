@@ -1,0 +1,161 @@
+/// The token rules: what a token must say, the state a checker keeps between commands, and the judgement of one token.
+namespace app
+
+/// Why a token or command is refused. `Bad` carries the parsing and signature errors from the contract.
+pub enum Refusal { Bad(TokenError), Audience, WrongType, Revoked, Reused }
+
+pub fn reason_of(e: Refusal) -> str {
+    match e {
+        .Bad(t) => reason(t),
+        .Audience => "audience",
+        .WrongType => "type",
+        .Revoked => "revoked",
+        .Reused => "reused",
+    }
+}
+
+/// Unsigned decimal, or `.None` when it is not one.
+pub fn parse_u(s: str) -> Option<u64> {
+    try { .Some(std.num.parse_u64(s)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+/// The payload of a token. `id` is empty for access tokens.
+pub struct Body { pub sub: str, pub exp: u64, pub iat: u64, pub aud: str, pub typ: str, pub fam: str, pub id: str }
+
+pub fn body_of(p: Map<str, str>) -> Body fails { TokenError } {
+    let typ = field(p, "typ")?
+    if typ != "access" && typ != "refresh" { fail TokenError.Malformed }
+    let sub = field(p, "sub")?
+    let exp = number(field(p, "exp")?)?
+    let iat = number(field(p, "iat")?)?
+    let aud = field(p, "aud")?
+    let fam = field(p, "fam")?
+    let id = if typ == "refresh" { field(p, "id")? } else { "" }
+    if iat > exp { fail TokenError.Malformed }
+    Body { sub, exp, iat, aud, typ, fam, id }
+}
+
+/// A token whose shape is sound: the key it names, the string that was signed, the tag and the payload.
+pub struct Token { pub kid: str, pub signed: str, pub tag: Vec<u8>, pub body: Body }
+
+/// Split and read `header.payload.tag`. Only the shape is checked here, not the signature or the time.
+pub fn read_token(token: str) -> Token fails { TokenError } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let head = decode_fields(parts[0])?
+    if field(head, "alg")? != "HS256" { fail TokenError.Algorithm }
+    let kid = field(head, "kid")?
+    let body = body_of(decode_fields(parts[1])?)?
+    let tag = decode(parts[2])?
+    Token { kid, signed: "${parts[0]}.${parts[1]}", tag, body }
+}
+
+/// What a good token says: its subject and its login family.
+pub struct Good { pub sub: str, pub fam: str }
+
+/// Everything the checker remembers between commands.
+pub struct Checker {
+    pub keys: Map<str, str>,
+    pub retired: Map<str, u64>,
+    pub logouts: Map<str, u64>,
+    pub revoked: Set<str>,
+    pub spent: Set<str>,
+    pub service: str,
+}
+
+pub fn Checker.new() -> Checker {
+    Checker { keys: Map.new(), retired: Map.new(), logouts: Map.new(), revoked: Set.new(), spent: Set.new(), service: "main" }
+}
+
+/// Names a refresh token uniquely: its family's length and name, then its id.
+pub fn spent_key(fam: str, id: str) -> str {
+    "${fam.len()}:${fam}:${id}"
+}
+
+/// Judge `token` at time `now`, wanting a token of type `want`. A good refresh token is spent.
+/// A refused token changes nothing, except that a reused refresh token revokes its family.
+pub fn judge(mut c: Checker, now: u64, token: str, want: str) -> Good fails { Refusal } {
+    let t = read_token(token) catch { e => fail Refusal.Bad(e) }
+    let .Some(secret) = c.keys.lookup(t.kid) else { fail Refusal.Bad(TokenError.Unknown) }
+    if t.tag.len() != 32 { fail Refusal.Bad(TokenError.Signature) }
+    if !mac_ok(Key(secret), t.signed, t.tag) { fail Refusal.Bad(TokenError.Signature) }
+    let body = t.body
+    if c.retired.lookup(t.kid) is .Some(at) {
+        if body.iat >= at { fail Refusal.Bad(TokenError.Unknown) }
+    }
+    if body.aud != c.service { fail Refusal.Audience }
+    if body.exp <= now { fail Refusal.Bad(TokenError.Expired) }
+    if body.typ != want { fail Refusal.WrongType }
+    if c.revoked.contains(body.fam) { fail Refusal.Revoked }
+    if c.logouts.lookup(body.sub) is .Some(cut) {
+        if body.iat <= cut { fail Refusal.Revoked }
+    }
+    if want == "refresh" {
+        let spent = spent_key(body.fam, body.id)
+        if c.spent.contains(spent) {
+            let _ = c.revoked.insert(body.fam.clone())
+            fail Refusal.Reused
+        }
+        let _ = c.spent.insert(spent)
+    }
+    Good { sub: body.sub, fam: body.fam }
+}
+
+/// The reply to `verify` or `refresh`.
+pub fn answer(mut c: Checker, now_text: str, token: str, want: str) -> str {
+    try {
+        let now = number(now_text) catch { e => fail Refusal.Bad(e) }
+        let g = judge(mut c, now, token, want)?
+        if want == "refresh" { "ok ${g.sub} ${g.fam}" } else { "ok ${g.sub}" }
+    } catch {
+        e => "err ${reason_of(e)}",
+    }
+}
+
+/// `key KID SECRET`: sets or replaces a key and lifts its retirement. Silent.
+pub fn set_key(mut c: Checker, kid: str, secret: str) -> str {
+    if kid.is_empty() || secret.len() < 16 {
+        "err command"
+    } else {
+        let _ = c.keys.remove(kid)
+        let _ = c.retired.remove(kid)
+        let _ = c.keys.insert(kid.clone(), secret.clone())
+        ""
+    }
+}
+
+/// `retire KID AT`: tokens signed by KID with `iat` of AT or later become unknown. Silent.
+pub fn retire(mut c: Checker, kid: str, at_text: str) -> str {
+    match parse_u(at_text) {
+        .Some(at) => {
+            if c.keys.contains(kid) {
+                let _ = c.retired.remove(kid)
+                let _ = c.retired.insert(kid.clone(), at)
+            }
+            ""
+        }
+        .None => "err command",
+    }
+}
+
+/// `service NAME`: the service this checker speaks for. Silent.
+pub fn set_service(mut c: Checker, name: str) -> str {
+    c.service = name.clone()
+    ""
+}
+
+/// `logout NOW SUBJECT`: revokes the subject's tokens issued at or before NOW. Silent.
+pub fn end_logins(mut c: Checker, now_text: str, sub: str) -> str {
+    match parse_u(now_text) {
+        .Some(now) => {
+            let prev = c.logouts.remove(sub) ?? 0u64
+            let cut = if prev > now { prev } else { now }
+            let _ = c.logouts.insert(sub.clone(), cut)
+            ""
+        }
+        .None => "err command",
+    }
+}

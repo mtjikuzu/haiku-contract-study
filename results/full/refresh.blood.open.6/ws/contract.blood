@@ -1,0 +1,88 @@
+/// The contract of the token checker: what a key is, and what a verified token promises.
+namespace app
+
+pub enum TokenError { Malformed, Algorithm, Signature, Expired, Early, Unknown, Type, Audience, Revoked, Reused }
+
+/// A signing key: at least 16 bytes.
+pub type Key = str where self.len() >= 16
+
+pub struct Claims { pub sub: str, pub exp: u64, pub fam: str }
+
+/// What the checker remembers between commands.
+pub struct Store {
+    pub keys: Map<str, str>,     // kid -> secret
+    pub retired: Map<str, u64>,  // kid -> AT, the time from which tokens of that key are unknown
+    pub cutoff: Map<str, u64>,   // subject -> the latest logout time
+    pub revoked: Map<str, bool>, // family -> true once a refresh token of it was reused
+    pub used: Map<str, bool>,    // refresh tokens already spent, by `used_key`
+    pub service: str,            // the service this checker is for
+}
+
+/// Whether `tag` is the HMAC-SHA256 of `data` under `key`, compared in constant time.
+pub fn mac_ok(key: Key, data: str, tag: Vec<u8>) -> bool
+    requires tag.len() == 32
+{
+    let secret: str = key.clone()
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+/// The name a refresh token is remembered under: its family and its id, read back unambiguously.
+pub fn used_key(fam: str, id: str) -> str {
+    "${fam.len()}:${fam}:${id}"
+}
+
+/// Check a token `header.payload.tag` at time `now`, as a token of type `want` ("access" or "refresh").
+/// A refresh token that checks out is spent; spending it again revokes its whole family.
+/// A token that is refused changes nothing. Whatever it returns has not expired.
+pub fn check_token(mut st: Store, now: u64, token: str, want: str) -> Claims fails { TokenError }
+    ensures { c => c.exp > now }
+{
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    if field(header, "alg")? != "HS256" { fail TokenError.Algorithm }
+    let kid = field(header, "kid")?
+    let .Some(secret) = st.keys.lookup(kid.clone()) else { fail TokenError.Unknown }
+    if tag.len() != 32 { fail TokenError.Signature }
+    if !mac_ok(Key(secret), "${parts[0]}.${parts[1]}", tag) { fail TokenError.Signature }
+    let sub = field(payload, "sub")?
+    let typ = field(payload, "typ")?
+    let aud = field(payload, "aud")?
+    let fam = field(payload, "fam")?
+    let exp = number(field(payload, "exp")?)?
+    let iat = number(field(payload, "iat")?)?
+    if typ != "access" && typ != "refresh" { fail TokenError.Malformed }
+    let id = ""
+    if typ == "refresh" { id = field(payload, "id")? }
+    if iat > exp { fail TokenError.Malformed }
+    match st.retired.lookup(kid.clone()) {
+        .Some(at) => if iat >= at { fail TokenError.Unknown },
+        .None => {},
+    }
+    if typ != want { fail TokenError.Type }
+    if aud != st.service { fail TokenError.Audience }
+    if exp <= now { fail TokenError.Expired }
+    match st.cutoff.lookup(sub.clone()) {
+        .Some(out) => if iat <= out { fail TokenError.Revoked },
+        .None => {},
+    }
+    if st.revoked.contains(fam.clone()) { fail TokenError.Revoked }
+    if want == "refresh" {
+        let key = used_key(fam.clone(), id)
+        if st.used.contains(key.clone()) {
+            st.revoked.insert(fam.clone(), true)
+            fail TokenError.Reused
+        }
+        st.used.insert(key, true)
+    }
+    Claims { sub, exp, fam }
+}
+
+/// Revoke everything `sub` was issued up to `now`. A logout never lifts an earlier one.
+pub fn logout(mut st: Store, now: u64, sub: str) {
+    let prev = st.cutoff.lookup(sub.clone()) ?? now
+    let at = if prev > now { prev } else { now }
+    st.cutoff.insert(sub.clone(), at)
+}

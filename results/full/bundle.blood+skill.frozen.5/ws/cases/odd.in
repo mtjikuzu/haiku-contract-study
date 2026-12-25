@@ -1,0 +1,33 @@
+root @ROOT@
+put odd/seed x
+link odd/dang nowhere
+link odd/loop1 loop2
+link odd/loop2 loop1
+link odd/esc ../../outside
+link odd/back ../hello.txt
+link odd/spaced x y
+link odd/abs /etc/passwd
+link odd/ch1 ch2
+link odd/ch2 ch3
+link odd/ch3 ch4
+link odd/ch4 ch5
+link odd/ch5 ch6
+link odd/ch6 ch7
+link odd/ch7 ch8
+link odd/ch8 ch9
+link odd/ch9 ../hello.txt
+get odd/dang
+get odd/loop1
+get odd/esc
+get odd/back
+get odd/spaced
+get odd/ch1
+get odd/ch2
+put odd/dang x
+put odd/dang/x y
+put odd/back/y z
+link odd/new ../hello.txt
+get odd/new
+move odd/new odd/moved
+get odd/moved
+get odd/new

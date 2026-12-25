@@ -1,0 +1,13 @@
+root @ROOT@
+link c1 c2
+link c2 c3
+link c3 c4
+link c4 c5
+link c5 c6
+link c6 c7
+link c7 c8
+link c8 reports
+get c1/2026/q3.txt
+link c0 c1
+get c0/2026/q3.txt
+get c2/2026/q3.txt

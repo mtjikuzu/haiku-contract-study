@@ -1,0 +1,187 @@
+/// The store's paths and the four operations on them: `get`, `put`, `link` and `move`.
+///
+/// A walk keeps `dir`, the real folders it has entered from the store root. It never trusts a link
+/// beyond checking each name it reads: `..` pops `dir` (as `cd -P` does), so it can only reach the
+/// folder that really holds the current one, and popping at the root is a link leaving the store.
+namespace app
+
+/// What lies at a path, looked at without following a link.
+@derive(Copy) pub enum Ent { Missing, Dir, File, Link, Other }
+
+/// Where a walk ended: the folders above the last name, the name, and what that name is.
+pub struct Found { dir: Vec<str>, name: str, kind: Ent }
+
+/// A name still to visit. `user` marks names from the command's own path, the only ones allowed
+/// to create folders; names read from a link's text never create anything.
+struct Step { name: str, user: bool }
+
+/// Links one command may follow in total.
+fn max_links() -> u64 { 8 }
+
+/// The store folder `dir` inside `root`, with a trailing `/`.
+fn folder_path(root: str, dir: Vec<str>) -> str {
+    let p = "$root/"
+    for d in dir { p.push("$d/") }
+    p
+}
+
+/// The entry `name` inside the folder `dir` inside `root`.
+fn phys(root: str, dir: Vec<str>, name: str) -> str {
+    "${folder_path(root, dir)}$name"
+}
+
+/// What is at `path`, not following a link. Nothing there is `Missing`.
+fn entry(path: str) -> Ent needs { std.sys.Fs } fails { DocError } {
+    match try std.sys.Fs.lstat(path) {
+        .Ok(st) => {
+            if st.kind is .Symlink { Ent.Link }
+            else if st.kind is .Dir { Ent.Dir }
+            else if st.kind is .File { Ent.File }
+            else { Ent.Other }
+        },
+        .Err(e) => if e.kind is .NotFound { Ent.Missing } else { fail DocError.Io },
+    }
+}
+
+/// The text a link holds.
+fn link_text(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    match try std.sys.Fs.read_link(path) {
+        .Ok(text) => text,
+        .Err(_) => fail DocError.Io,
+    }
+}
+
+/// Walk `parts` from the store root, following links. `create` lets missing folders named by the
+/// command be made; `follow_last` says whether the last name is followed when it is a link. `links`
+/// counts the links followed by the whole command, and the walk refuses the ninth.
+/// A walk that stops early at a missing or non-folder name fails `Missing`; a walk that ends
+/// at a `.` or `..` from a link ends at a folder, reported with an empty name.
+priv fn walk(root: str, parts: Vec<str>, create: bool, follow_last: bool, mut links: u64) -> Found needs { std.sys.Fs } fails { DocError } {
+    let todo: Vec<Step> = Vec.new()
+    let n = parts.len()
+    for i in 0..n {
+        todo.push(Step { name: parts[n - 1 - i].clone(), user: true })
+    }
+    let dir: Vec<str> = Vec.new()
+    while !todo.is_empty() {
+        let step = todo.pop() ?? Step { name: "", user: false }
+        let last = todo.is_empty()
+        if step.name == "." || step.name == ".." {
+            if step.name == ".." {
+                if dir.is_empty() { fail DocError.Refused }
+                let _above = dir.pop() ?? ""
+            }
+            if last { return Found { dir: dir, name: "", kind: Ent.Dir } }
+        } else {
+            if !is_plain_name(step.name) { fail DocError.Refused }
+            let path = phys(root, dir, step.name)
+            let ent = entry(path)?
+            if last && !follow_last { return Found { dir: dir, name: step.name, kind: ent } }
+            match ent {
+                .Link => {
+                    links += 1
+                    if links > max_links() { fail DocError.Refused }
+                    let text = link_text(path)?
+                    let names = text.split("/")
+                    let m = names.len()
+                    for i in 0..m {
+                        todo.push(Step { name: names[m - 1 - i].clone(), user: false })
+                    }
+                },
+                .Dir => {
+                    if last { return Found { dir: dir, name: step.name, kind: ent } }
+                    dir.push(step.name.clone())
+                },
+                .Missing => {
+                    if last { return Found { dir: dir, name: step.name, kind: ent } }
+                    if !(step.user && create) { fail DocError.Missing }
+                    std.sys.Fs.make_dir_all(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    dir.push(step.name.clone())
+                },
+                _ => {
+                    if last { return Found { dir: dir, name: step.name, kind: ent } }
+                    fail DocError.Missing
+                },
+            }
+        }
+    }
+    Found { dir: dir, name: "", kind: Ent.Dir }
+}
+
+/// `get PATH`: the text of the document, trimmed.
+pub fn get_doc(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let path = doc_path(raw)?
+        let links: u64 = 0
+        let found = walk(root, path, false, true, mut links)?
+        match found.kind {
+            .File => {
+                let text = read_doc(phys(root, found.dir, found.name))?
+                "ok ${text.trim()}"
+            },
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document, creating missing folders on the way.
+pub fn put_doc(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let path = doc_path(raw)?
+        let links: u64 = 0
+        let found = walk(root, path, true, false, mut links)?
+        match found.kind {
+            .Missing | .File => {
+                let body = std.bytes.of_str("$text\n")
+                std.sys.Fs.write(phys(root, found.dir, found.name), body) catch { std.sys.IoError { .. } => fail DocError.Io }
+                "ok saved"
+            },
+            _ => fail DocError.Refused,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: make PATH a symbolic link holding TARGET, relative to its own folder.
+pub fn link_doc(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let path = doc_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let links: u64 = 0
+        let found = walk(root, path, false, false, mut links)?
+        match found.kind {
+            .Missing => {
+                std.sys.Fs.symlink(target, phys(root, found.dir, found.name)) catch { std.sys.IoError { .. } => fail DocError.Io }
+                "ok linked"
+            },
+            _ => fail DocError.Refused,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: rename whatever FROM is, a document, a link or a folder. Only the folders on the
+/// way are followed; the last name of each is taken as it is.
+pub fn move_doc(root: str, raw_from: str, raw_to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from = doc_path(raw_from)?
+        let to = doc_path(raw_to)?
+        let links: u64 = 0
+        let src = walk(root, from, false, false, mut links)?
+        if src.kind is .Missing { fail DocError.Missing }
+        let dst = walk(root, to, false, false, mut links)?
+        if !(dst.kind is .Missing) { fail DocError.Refused }
+        if src.kind is .Dir {
+            let inside = "${folder_path(root, src.dir)}${src.name}/"
+            if folder_path(root, dst.dir).starts_with(inside) { fail DocError.Refused }
+        }
+        std.sys.Fs.rename(phys(root, src.dir, src.name), phys(root, dst.dir, dst.name)) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}

@@ -1,0 +1,42 @@
+user ann acme editor
+user bob acme viewer
+user cat acme viewer
+user eve evil viewer
+doc d acme ann
+session a ann 100
+session b bob 100
+session c cat 100
+session e eve 100
+join g bob
+join h g
+join g h
+group g acme
+group h acme
+delegate 1 ann h d write 50
+at 5 b write d
+at 5 c write d
+group x evil
+join x eve
+join x bob
+delegate 2 ann x d read 60
+at 5 e read d
+at 5 e write d
+suspend dan
+delegate 3 dan eve d write 70
+session f dan 100
+at 5 f read d
+at 5 e write d
+user dan acme admin
+at 5 f read d
+at 5 e write d
+resume dan
+at 5 f read d
+at 5 e write d
+revoke 3
+at 5 e write d
+delegate 4 bob eve d write 80
+at 5 e write d
+revoke 1
+at 5 e write d
+at 5 e read d
+at 5 b write d

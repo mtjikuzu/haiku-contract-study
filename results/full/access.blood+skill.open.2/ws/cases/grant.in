@@ -1,0 +1,32 @@
+user ann acme editor
+user bob acme viewer
+user sue helpco support
+user sup2 acme support
+user eve evil admin
+doc d acme ann
+doc e evil eve
+doc h helpco zed
+session s sue 100
+session t sup2 100
+session b bob 100
+session e eve 100
+grant acme 10
+at 9 s read d
+at 10 s read d
+grant acme 20
+at 15 s read d
+at 20 s read d
+at 5 s write d
+at 5 s read e
+grant evil 3
+at 1 s read e
+grant acme x
+at 1 s read d
+at 1 t read d
+share d sue
+share e bob
+share d bob
+at 5 b write d
+share nosuch bob
+share d nosuch
+at 5 b read d

@@ -1,0 +1,222 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+/// One parsed field. `head` holds the first eight bytes of a leaf's value; `kids` holds a group's fields.
+pub struct Field { pub kind: u8, pub len: u64, pub head: Vec<u8>, pub kids: Vec<Field> }
+
+/// Why a message is refused. `contract.blood` fixes `ParseError`, so the faults live here.
+pub enum Fault { Truncated, TooLong, BadType, Checksum, Packed, TooBig }
+
+/// How many unpacked bytes the packed groups of one message may still take.
+pub struct Budget { pub used: u64 }
+
+/// A base-128 number and the position just after its last byte.
+pub struct Num { pub val: u64, pub next: u64 }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Fault) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Checksum => "checksum",
+        .Packed => "packed",
+        .TooBig => "toobig",
+    }
+}
+
+/// The sum of the bytes buf[a..b].
+pub fn sum_bytes(buf: [u8], a: u64, b: u64) -> u64 {
+    let s: u64 = 0
+    let i = a
+    while i < b {
+        s += buf[i].to_u64()
+        i += 1
+    }
+    s
+}
+
+/// The four bytes at `at` as one big-endian number. The caller checks that they exist.
+pub fn be32(buf: [u8], at: u64) -> u64 {
+    (buf[at].to_u64() << 24) | (buf[at + 1].to_u64() << 16) | (buf[at + 2].to_u64() << 8) | buf[at + 3].to_u64()
+}
+
+/// A base-128 number at `at`: 7 bits per byte, lowest first, top bit set on every byte but the last, at most 4 bytes.
+pub fn packed_num(buf: [u8], at: u64, end: u64) -> Num fails { Fault } {
+    let val: u64 = 0
+    let pos = at
+    let more = true
+    let i: u64 = 0
+    while more {
+        if pos >= end || i == 4 { fail Fault.Packed }
+        let b = buf[pos].to_u64()
+        val = val | ((b & 127) << (7 * i))
+        pos += 1
+        i += 1
+        more = b >= 128
+    }
+    Num { val: val, next: pos }
+}
+
+/// Unpacks the packed group whose value is buf[start..end]. Its stated size is charged to `w` before any block is read.
+pub fn unpack(buf: [u8], start: u64, end: u64, mut w: Budget) -> Vec<u8> fails { Fault } {
+    let head = packed_num(buf, start, end)?
+    let size = head.val
+    if size > 65536 - w.used { fail Fault.TooBig }
+    w.used += size
+    let out: Vec<u8> = []
+    let at = head.next
+    while at < end {
+        let b = buf[at].to_u64()
+        at += 1
+        if b < 128 {
+            let n = b + 1
+            if end - at < n || out.len() + n > size { fail Fault.Packed }
+            let i: u64 = 0
+            while i < n {
+                out.push(buf[at + i])
+                i += 1
+            }
+            at += n
+        } else {
+            let n = (b & 127) + 3
+            let d = packed_num(buf, at, end)?
+            at = d.next
+            if d.val == 0 || d.val > out.len() || out.len() + n > size { fail Fault.Packed }
+            let i: u64 = 0
+            while i < n {
+                let byte = out[out.len() - d.val]
+                out.push(byte)
+                i += 1
+            }
+        }
+    }
+    if out.len() != size { fail Fault.Packed }
+    out
+}
+
+/// The fields of the row buf[start..end]. `depth` counts the groups around this row; `w` is the message's unpacked budget.
+pub fn row(buf: [u8], start: u64, end: u64, depth: u64, mut w: Budget) -> Vec<Field> fails { Fault } {
+    let out: Vec<Field> = []
+    let acc: u64 = 0
+    let at = start
+    while at < end {
+        let kind = buf[at]
+        if kind == 0 || kind > 10 { fail Fault.BadType }
+        if end - at < 2 { fail Fault.Truncated }
+        let lb = buf[at + 1]
+        let len: u64 = lb.to_u64()
+        let hdr: u64 = 2
+        if lb >= 128 {
+            let n = (lb & 127).to_u64()
+            if n == 0 || n > 4 { fail Fault.TooLong }
+            if end - at - 2 < n { fail Fault.Truncated }
+            len = 0
+            let i: u64 = 0
+            while i < n {
+                len = (len << 8) | buf[at + 2 + i].to_u64()
+                i += 1
+            }
+            hdr = 2 + n
+        }
+        let limit: u64 = if kind == 7 { 4096 } else { 1024 }
+        if len > limit { fail Fault.TooLong }
+        if end - at - hdr < len { fail Fault.Truncated }
+        let v = at + hdr
+        let stop = v + len
+        if kind == 10 {
+            if len != 4 { fail Fault.Checksum }
+            if (acc & 0xffffffff) != be32(buf, v) { fail Fault.Checksum }
+            out.push(Field { kind: kind, len: len, head: read_bytes(buf, v, FieldLen(4)), kids: [] })
+        } else if kind == 8 || kind == 9 {
+            if depth + 1 > 4 { fail Fault.BadType }
+            let kids = if kind == 8 {
+                row(buf, v, stop, depth + 1, mut w)?
+            } else {
+                let unpacked = unpack(buf, v, stop, mut w)?
+                row(unpacked, 0, unpacked.len(), depth + 1, mut w)?
+            }
+            out.push(Field { kind: kind, len: len, head: [], kids: kids })
+        } else {
+            let h: u64 = if len < 8 { len } else { 8 }
+            out.push(Field { kind: kind, len: len, head: read_bytes(buf, v, FieldLen(h)), kids: [] })
+        }
+        acc += sum_bytes(buf, at, stop)
+        at = stop
+    }
+    out
+}
+
+/// A message is a row of fields.
+pub fn parse(buf: [u8]) -> Vec<Field> fails { Fault } {
+    let w = Budget { used: 0 }
+    row(buf, 0, buf.len(), 0, mut w)?
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// One field as `type:length:first eight bytes in hex`, or `type:[inner fields]` for a group.
+pub fn show_field(f: Field) -> str {
+    if f.kind == 8 || f.kind == 9 {
+        let out = "${f.kind}:["
+        let first = true
+        for k in f.kids {
+            if !first { out.push(" ") }
+            first = false
+            out.push(show_field(k))
+        }
+        out.push("]")
+        out
+    } else {
+        "${f.kind}:${f.len}:${hex(f.head)}"
+    }
+}
+
+pub fn show(fields: Vec<Field>) -> str {
+    let out = "ok"
+    for f in fields {
+        out.push(" ")
+        out.push(show_field(f))
+    }
+    out
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        show(parse(bytes)?)
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

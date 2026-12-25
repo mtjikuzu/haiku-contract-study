@@ -1,0 +1,14 @@
+ok 8:[8:[8:[8:[]]]]
+err badtype
+err checksum
+ok 1:1:ff 10:4:00000101
+err checksum
+err toolong
+err truncated
+err toolong
+ok 1:2:aabb
+ok 9:[1:4:aaaaaaaa]
+err packed
+err packed
+ok 9:[]
+err toobig

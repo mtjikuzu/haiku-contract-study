@@ -1,0 +1,14 @@
+suspend zed
+user zed acme editor
+doc d acme zed
+session z zed 100
+at 5 z read d
+resume zed
+at 5 z write d
+join g
+delegate 1 zed q d write nope
+delegate 1 zed q d execute 50
+group g acme extra
+revoke 42
+leave g zed
+at 5 z read d

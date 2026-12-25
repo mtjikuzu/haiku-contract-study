@@ -1,0 +1,37 @@
+/// The contract of the document store: what a name is, what a path is, and what a link may say.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// A path a customer named: 1 to 8 plain names joined by `/`. Anything else is refused, before
+/// the store is looked at.
+pub fn path_parts(raw: str) -> Vec<str> fails { DocError } {
+    let parts = raw.split("/")
+    if parts.len() > 8 { fail DocError.Refused }
+    for p in parts {
+        if !is_plain_name(p) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// The parts of a link's text, such as `../shared/logo.txt`. Each part is `.`, `..` or a plain
+/// name. Any other part refuses, and this is checked each time the link is used.
+pub fn link_parts(text: str) -> Vec<str> fails { DocError } {
+    if text.is_empty() { fail DocError.Refused }
+    let parts = text.split("/")
+    for p in parts {
+        if !(p == "." || p == ".." || is_plain_name(p)) { fail DocError.Refused }
+    }
+    parts
+}

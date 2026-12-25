@@ -1,0 +1,9 @@
+root @ROOT@
+link tl reports
+move tl/2026 zz
+get zz/q3.txt
+get reports/2026
+move tl tl2
+get tl2
+move zz tl2/zz
+get reports/zz/q3.txt

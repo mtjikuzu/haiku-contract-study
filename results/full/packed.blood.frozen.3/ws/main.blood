@@ -1,0 +1,180 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+/// Why a message is refused.
+@derive(Copy)
+pub enum Fault { Truncated, TooLong, BadType, Packed, TooBig, Checksum }
+
+/// The unpacked bytes of all packed groups in one message, added up as each one states them.
+@derive(Copy)
+pub struct Budget { pub unpacked: u64 }
+
+/// A base-128 number, and the index just past its last byte.
+@derive(Copy)
+pub struct Num { pub val: u64, pub next: u64 }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Fault) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Packed => "packed",
+        .TooBig => "toobig",
+        .Checksum => "checksum",
+    }
+}
+
+/// A base-128 number at `at`: 7 bits per byte, lowest first, top bit set on every byte but the
+/// last. At most 4 bytes.
+fn varint(buf: [u8], at: u64) -> Num fails { Fault } {
+    let val: u64 = 0
+    let i: u64 = at
+    let n: u64 = 0
+    let more = true
+    while more {
+        if i >= buf.len() || n == 4 { fail Fault.Packed }
+        let b = buf[i]
+        val += (b & 127).to_u64() << (7 * n)
+        i += 1
+        n += 1
+        more = b >= 128
+    }
+    Num { val, next: i }
+}
+
+/// A checksum field's value is the sum of every byte of its row before the field, as 4 bytes
+/// most significant first.
+fn checksum(buf: [u8], at: u64, value: [u8]) fails { Fault } {
+    if value.len() != 4 { fail Fault.Checksum }
+    let sum: u64 = 0
+    for k in 0..at { sum += buf[k].to_u64() }
+    let want = sum & 0xFFFFFFFF
+    let got: u64 = 0
+    for k in 0..4 { got = (got << 8) | value[k].to_u64() }
+    if got != want { fail Fault.Checksum }
+}
+
+/// A packed group's value: the unpacked size, then blocks until the value ends. The unpacked
+/// bytes are a row, and it is parsed at `depth`.
+fn packed(value: [u8], depth: u8, mut budget: Budget, mut out: std.bytes.Bytes) fails { Fault } {
+    let head = varint(value, 0)?
+    let size = head.val
+    budget.unpacked += size
+    if budget.unpacked > 65536 { fail Fault.TooBig }
+    let unp: Vec<u8> = []
+    let at = head.next
+    while at < value.len() {
+        let b = value[at]
+        at += 1
+        if b < 128 {
+            let count = b.to_u64() + 1
+            if count > value.len() - at { fail Fault.Packed }
+            if unp.len() + count > size { fail Fault.Packed }
+            for k in 0..count { unp.push(value[at + k]) }
+            at += count
+        } else {
+            let count = (b & 127).to_u64() + 3
+            let dist = varint(value, at)?
+            at = dist.next
+            if dist.val == 0 || dist.val > unp.len() { fail Fault.Packed }
+            if unp.len() + count > size { fail Fault.Packed }
+            for k in 0..count {
+                let c = unp[unp.len() - dist.val]
+                unp.push(c)
+            }
+        }
+    }
+    if unp.len() != size { fail Fault.Packed }
+    row(unp[0..unp.len()], depth, mut budget, mut out)?
+}
+
+/// A row of fields, written to `out` as they are read. `depth` counts the groups around the row.
+fn row(buf: [u8], depth: u8, mut budget: Budget, mut out: std.bytes.Bytes) fails { Fault } {
+    let at: u64 = 0
+    while at < buf.len() {
+        let kind = buf[at]
+        if kind == 0 || kind > 10 { fail Fault.BadType }
+        let grouped = kind == 8 || kind == 9
+        if grouped && depth >= 4 { fail Fault.BadType }
+        if at + 1 >= buf.len() { fail Fault.Truncated }
+        let lb = buf[at + 1]
+        let n = lb.to_u64()
+        let head: u64 = 2
+        if lb >= 128 {
+            let cnt = (lb & 127).to_u64()
+            if cnt < 1 || cnt > 4 { fail Fault.TooLong }
+            if at + 2 + cnt > buf.len() { fail Fault.Truncated }
+            n = 0
+            for k in 0..cnt { n = (n << 8) | buf[at + 2 + k].to_u64() }
+            head = 2 + cnt
+        }
+        let limit: u64 = if kind == 7 { 4096 } else { 1024 }
+        if n > limit { fail Fault.TooLong }
+        if n > buf.len() - (at + head) { fail Fault.Truncated }
+        let value = buf[at + head..at + head + n]
+
+        if at > 0 { out.push_byte(' ') }
+        if kind == 8 {
+            out.push_str("8:[")
+            row(value, depth + 1, mut budget, mut out)?
+            out.push_byte(']')
+        } else if kind == 9 {
+            out.push_str("9:[")
+            packed(value, depth + 1, mut budget, mut out)?
+            out.push_byte(']')
+        } else {
+            if kind == 10 { checksum(buf, at, value)? }
+            let shown: u64 = if n < 8 { n } else { 8 }
+            out.push_str("${kind}:${n}:")
+            out.push_str(hex(value[0..shown]))
+        }
+        at += head + n
+    }
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        let out = std.bytes.Bytes.new()
+        let budget = Budget { unpacked: 0 }
+        out.push_str("ok ")
+        row(bytes, 0, mut budget, mut out)?
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

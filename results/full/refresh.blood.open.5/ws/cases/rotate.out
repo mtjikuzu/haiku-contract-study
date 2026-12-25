@@ -1,0 +1,33 @@
+err unknown
+ok ann
+ok ann
+ok ann
+err unknown
+ok ann
+ok ann
+err unknown
+ok ann
+err unknown
+ok bob
+err command
+err command
+err malformed
+err malformed
+err malformed
+err malformed
+err malformed
+err audience
+ok ann f2
+err reused
+ok ann f4
+ok ann f5
+ok ann f5
+err reused
+ok ann
+err audience
+err revoked
+err revoked
+err revoked
+err revoked
+err command
+err command

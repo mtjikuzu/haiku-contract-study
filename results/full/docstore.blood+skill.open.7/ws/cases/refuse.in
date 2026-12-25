@@ -1,0 +1,14 @@
+root @ROOT@
+put a/b/c/d/e/f.txt x
+put ../escape.txt x
+put /abs.txt x
+put C:\x.txt x
+put reports/2026 x
+put hello.txt/x.txt y
+get a/b/c/d/e/deep.txt
+get reports\..\2026\q3.txt
+get ./a/b/c/d/deep.txt
+put noText
+put notes\win.txt windows
+get notes/win.txt
+get .\notes\win.txt

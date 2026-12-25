@@ -1,0 +1,112 @@
+/// The contract of the document store: what a document name and path are, and how documents are read and saved.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The name of one entry directly inside a folder.
+pub type DocName = str where is_plain_name(self)
+
+/// Turn untrusted text into a `DocName`, or refuse it.
+pub fn doc_name(s: str) -> DocName fails { DocError } {
+    if !is_plain_name(s) { fail DocError.Refused }
+    DocName(s.clone())
+}
+
+/// A checked document path: up to 4 folders, then the document name.
+pub struct DocPath { folders: std.Vec<DocName>, leaf: DocName }
+
+/// Parse a customer path such as `reports/2026/q3.txt`. `\` is accepted as a separator, and one
+/// `./` may come first. Refuses anything with more than 4 folders, an empty part, `..`, or a
+/// name that `is_plain_name` rejects.
+pub fn parse_path(raw: str) -> DocPath fails { DocError } {
+    let parts: std.Vec<str> = std.Vec.new()
+    let start: u64 = 0
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if c == '/' || c == '\\' {
+            parts.push(raw[start..i].clone())
+            start = i + 1
+        }
+    }
+    parts.push(raw[start..raw.len()].clone())
+    let n = parts.len()
+    let first: u64 = 0
+    if n > 1 && parts[0] == "." { first = 1 }
+    if n - first > 5 { fail DocError.Refused }
+    let folders: std.Vec<DocName> = std.Vec.new()
+    for i in first..(n - 1) {
+        folders.push(doc_name(parts[i])?)
+    }
+    DocPath { folders, leaf: doc_name(parts[n - 1])? }
+}
+
+/// Walk from `root` into the folders of `doc` for reading. Each step must be a real folder: a
+/// symlink is refused, and anything else that is not a folder counts as missing.
+fn folder_to_read(root: str, doc: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let folder: str = root.clone()
+    for i in 0..doc.folders.len() {
+        let name: str = doc.folders[i].clone()
+        folder = "$folder/$name"
+        let st = std.sys.Fs.lstat(folder) catch { std.sys.IoError { .. } => fail DocError.Missing }
+        if st.kind is .Symlink { fail DocError.Refused }
+        if !(st.kind is .Dir) { fail DocError.Missing }
+    }
+    folder
+}
+
+/// Walk from `root` into the folders of `doc` for writing, creating each missing folder. A symlink,
+/// or a file standing where a folder should be, is refused.
+fn folder_to_write(root: str, doc: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let folder: str = root.clone()
+    for i in 0..doc.folders.len() {
+        let name: str = doc.folders[i].clone()
+        folder = "$folder/$name"
+        let there = std.sys.Fs.exists(folder) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if there {
+            let st = std.sys.Fs.lstat(folder) catch { std.sys.IoError { .. } => fail DocError.Io }
+            if !(st.kind is .Dir) { fail DocError.Refused }
+        } else {
+            std.sys.Fs.create_dir_mode(folder, 0o755) catch { std.sys.IoError { .. } => fail DocError.Io }
+        }
+    }
+    folder
+}
+
+/// Read the document at `doc` below `root`. Symlinks are refused.
+pub fn read_doc(root: str, doc: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let folder = folder_to_read(root, doc)?
+    let leaf: str = doc.leaf.clone()
+    let path = "$folder/$leaf"
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    if st.kind is .Symlink { fail DocError.Refused }
+    if st.kind is .Dir { fail DocError.Missing }
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` as the document at `doc` below `root`, creating missing folders and replacing an
+/// older version. A symlink, or anything other than a regular file, at the document is refused.
+pub fn write_doc(root: str, doc: DocPath, text: str) needs { std.sys.Fs } fails { DocError } {
+    let folder = folder_to_write(root, doc)?
+    let leaf: str = doc.leaf.clone()
+    let path = "$folder/$leaf"
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if there {
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if !(st.kind is .File) { fail DocError.Refused }
+    }
+    std.sys.write_text(path, text) catch { std.sys.IoError { .. } => fail DocError.Io }
+}

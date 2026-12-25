@@ -1,0 +1,23 @@
+root @ROOT@
+get ../hello.txt
+get /etc/passwd
+get a//b.txt
+get reports/
+get a/b/c/d/e/deep.txt
+get .\..\hello.txt
+get ./.hidden
+get alias/2026/q3.txt
+get alias
+get hello.txt/x
+get reports/none/x.txt
+put ../x.txt hi
+put alias/new.txt hi
+put alias hi
+put hello.txt/x.txt hi
+put a/b/c/d/e/f.txt hi
+put reports/2026/x.txt
+get reports/2026/x.txt
+put reports/2026/q3.txt new text
+get ./reports/2026/q3.txt
+put a\b\c\d\g.txt ok
+get a/b/c/d/g.txt

@@ -1,0 +1,20 @@
+root @ROOT@
+link s reports/2026
+link p s/..
+get p/2026/q3.txt
+get s/q3.txt
+put s/new.txt fresh
+get reports/2026/new.txt
+move reports reports/2026/inner
+move a a/b/c/x
+move a/b a/b/x
+move hello.txt s/moved.txt
+get reports/2026/moved.txt
+get s/moved.txt
+link a/up ..
+get a/up/a/b/c/deep.txt
+move a/up s/up
+get s/up/2026/q3.txt
+get s/up/hello.txt
+move s reports/2026/s2
+get reports/2026/s2/q3.txt

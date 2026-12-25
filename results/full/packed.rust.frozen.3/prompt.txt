@@ -1,0 +1,11 @@
+New devices send bigger and more compact messages. Please add this to the parser:
+
+1. Long lengths. If the length byte is 128 or more, its low 7 bits say how many bytes of length follow (1 to 4, most significant byte first). Any other count is `err toolong`. Firmware fields, type 7, may hold up to 4096 bytes and every other type up to 1024. More than that is `err toolong`.
+2. Type 8, a group. Its value is itself a row of fields, printed as `8:[...]` with the inner fields separated by single spaces, such as `8:[1:2:aabb 2:0:]`.
+3. Type 9, a packed group, printed as `9:[...]`. Its value starts with the unpacked size, then holds blocks until the value ends. A block that starts with a byte below 128 is plain: that byte plus 1 bytes follow and are copied as they are. A block that starts with a byte of 128 or more is a repeat: its low 7 bits plus 3 is how many bytes to repeat, and a number follows that says how far back in the unpacked bytes to start, where 1 is the last byte. A repeat may run into the bytes it is producing. The unpacked bytes are a row of fields. The size and the distance are base-128 numbers: 7 bits per byte, lowest first, the top bit set on every byte but the last, and at most 4 bytes. Anything wrong with the packing, including a size that does not match, is `err packed`.
+4. All packed groups in one message together may unpack to at most 65536 bytes. More is `err toobig`. This goes by the size each one states, even if its blocks are bad.
+5. Type 10, a checksum: exactly 4 bytes, the sum of all bytes that come before this field in the same row, most significant byte first. It prints like any other field. If it is wrong the reply is `err checksum`.
+
+Groups of either kind may sit inside each other, up to 4 deep. Deeper is `err badtype`. A message with several faults gets one of the matching errors, whichever is easiest.
+
+The project is in the current folder, and README.md explains it. When you are done, `./check` must pass. There is no network. `src/contract.rs` and `Cargo.toml` are fixed: leave them exactly as they are. `./check` verifies that.

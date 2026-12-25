@@ -1,0 +1,3 @@
+ok 1:2:aabb 2:0:
+err truncated
+err badtype

@@ -1,0 +1,16 @@
+root @ROOT@
+link up ../hello.txt
+get up
+link dot .
+get dot
+link dd ..
+get dd
+link bad a b
+get bad
+link deep a/../../hello.txt
+get deep
+link ok hello.txt
+get ok
+link gone nope
+put gone/x y
+get gone

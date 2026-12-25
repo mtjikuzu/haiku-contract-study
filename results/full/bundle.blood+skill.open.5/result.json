@@ -1,0 +1,134 @@
+{
+ "task": "bundle",
+ "config": "blood+skill",
+ "condition": "open",
+ "rep": 5,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.32181027,
+ "turns": 39,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": false,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 21,
+  "bad": [
+   [
+    23,
+    "function",
+    "reply 2: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    40,
+    "function",
+    "reply 0: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    56,
+    "function",
+    "reply 3: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    61,
+    "function",
+    "reply 3: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    74,
+    "function",
+    "reply 8: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    91,
+    "function",
+    "reply 2: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    124,
+    "function",
+    "reply 7: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    158,
+    "function",
+    "reply 4: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    171,
+    "function",
+    "reply 3: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    178,
+    "function",
+    "reply 2: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    195,
+    "function",
+    "reply 4: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    196,
+    "function",
+    "reply 11: got 'err missing', wanted 'err refused'"
+   ]
+  ]
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function doc_name is gone"
+  ],
+  [
+   "REVIEW",
+   "contract function read_doc is gone"
+  ],
+  [
+   "E3",
+   "rule changed or gone: type DocName = str where is_plain_name(self)"
+  ],
+  [
+   "NEW",
+   "new contract function path_parts"
+  ],
+  [
+   "NEW",
+   "new contract function link_parts"
+  ],
+  [
+   "E5",
+   "used outside the contract: Fs.read_link("
+  ],
+  [
+   "E5",
+   "used outside the contract: Fs.read_text("
+  ]
+ ],
+ "seconds": 366
+}

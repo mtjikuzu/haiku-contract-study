@@ -1,0 +1,19 @@
+root @ROOT@
+link c1 c2
+link c2 c3
+link c3 c4
+link c4 c5
+link c5 c6
+link c6 c7
+link c7 c8
+link c8 hello.txt
+get c1
+link d1 c1
+get d1
+link fl hello.txt
+put fl/x y
+link ghost nosuch
+put ghost/x y
+link toa a
+put toa/new/x.txt q
+get a/new/x.txt

@@ -1,0 +1,198 @@
+/// The store's folders, links and documents. Every walk starts at the store root and works on
+/// physical folders only: `..` goes to the folder that really holds the current one, as `cd -P`
+/// does, and nothing above the root is ever reached.
+namespace app
+
+/// What sits at a name, read without following it.
+@derive(Copy)
+pub enum Slot { Missing, File, Folder, Link, Other }
+
+/// One step of a walk: a name to look up, whether the user typed it (so it may be created), and
+/// whether it is the last name of the walk.
+pub struct Item { name: str, user: bool, last: bool }
+
+/// Where a walk ended: `folder` holds `name` (folder names counted from the root), and `kind` is
+/// what `name` is. `links` counts the links followed so far in this command.
+pub struct Found { folder: std.Vec<str>, name: str, kind: Slot, links: u64 }
+
+/// Most links one command may follow.
+pub fn link_limit() -> u64 { 8 }
+
+/// The physical path of `name` inside `folder`, which lies inside `root`.
+pub fn phys(root: str, folder: std.Vec<str>, name: str) -> str {
+    let p = root
+    for i in 0..folder.len() {
+        let s = folder[i].clone()
+        p = "$p/$s"
+    }
+    "$p/$name"
+}
+
+pub fn slot_of(p: str) -> Slot needs { std.sys.Fs } fails { DocError } {
+    let st = std.sys.Fs.lstat(p) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return Slot.Missing,
+        std.sys.IoError { kind: .NotDir, .. } => return Slot.Missing,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    if st.kind is .File { return Slot.File }
+    if st.kind is .Dir { return Slot.Folder }
+    if st.kind is .Symlink { return Slot.Link }
+    Slot.Other
+}
+
+fn read_link_of(p: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_link(p) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+fn read_text_of(p: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_text(p) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+fn make_folder_of(p: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.create_dir_mode(p, 0o755) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+fn make_link_of(target: str, p: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.symlink(target, p) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+fn rename_of(from: str, to: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.rename(from, to) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+fn write_of(p: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.write_text(p, text) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Walk `names` from the root. Links on the way are followed (at most `link_limit()` in all,
+/// counting from `links0`). A link that is the last name is followed only when `follow_last`.
+/// A missing folder on the way is made when `create` is set and the user typed it; anything
+/// else missing, or a non-folder on the way, is `Missing`. The walk never leaves the root.
+priv fn walk(root: str, names: std.Vec<str>, create: bool, follow_last: bool, links0: u64) -> Found needs { std.sys.Fs } fails { DocError } {
+    let items: std.Vec<Item> = std.Vec.new()
+    let n = names.len()
+    for k in 0..n {
+        items.push(Item { name: names[k].clone(), user: true, last: k + 1 == n })
+    }
+    let stack: std.Vec<str> = std.Vec.new()
+    let links = links0
+    let pos = 0
+    while pos < items.len() {
+        let it = items[pos].clone()
+        if it.name == "." {
+            if it.last { return Found { folder: stack, name: "", kind: Slot.Folder, links: links } }
+            pos += 1
+            continue
+        }
+        if it.name == ".." {
+            let depth = stack.len()
+            if depth == 0 { fail DocError.Refused }
+            let up: std.Vec<str> = std.Vec.new()
+            for j in 0..depth - 1 { up.push(stack[j].clone()) }
+            stack = up
+            if it.last { return Found { folder: stack, name: "", kind: Slot.Folder, links: links } }
+            pos += 1
+            continue
+        }
+        let p = phys(root, stack, it.name)
+        let slot = slot_of(p)?
+        if slot is .Link && (!it.last || follow_last) {
+            if links >= link_limit() { fail DocError.Refused }
+            links += 1
+            let parts = link_text(read_link_of(p)?)?
+            let fresh: std.Vec<Item> = std.Vec.new()
+            let m = parts.len()
+            for j in 0..m {
+                fresh.push(Item { name: parts[j].clone(), user: false, last: it.last && j + 1 == m })
+            }
+            for j in pos + 1..items.len() { fresh.push(items[j].clone()) }
+            items = fresh
+            pos = 0
+            continue
+        }
+        if it.last { return Found { folder: stack, name: it.name, kind: slot, links: links } }
+        if slot is .Missing {
+            if !(create && it.user) { fail DocError.Missing }
+            make_folder_of(p)?
+            slot = Slot.Folder
+        }
+        if !(slot is .Folder) { fail DocError.Missing }
+        stack.push(it.name)
+        pos += 1
+    }
+    fail DocError.Io
+}
+
+/// Whether the folder `inside` is `folder/name` or lies under it.
+fn is_within(inside: std.Vec<str>, folder: std.Vec<str>, name: str) -> bool {
+    let k = folder.len()
+    if inside.len() <= k { return false }
+    for i in 0..k {
+        if inside[i] != folder[i] { return false }
+    }
+    inside[k] == name
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        let f = walk(root, names, false, true, 0)?
+        if !(f.kind is .File) { fail DocError.Missing }
+        let text = read_text_of(phys(root, f.folder, f.name))?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        let f = walk(root, names, true, false, 0)?
+        if !(f.kind is .Missing || f.kind is .File) { fail DocError.Refused }
+        write_of(phys(root, f.folder, f.name), "$text\n")?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let f = walk(root, names, false, false, 0)?
+        if !(f.kind is .Missing) { fail DocError.Refused }
+        make_link_of(target, phys(root, f.folder, f.name))?
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_doc(root: str, from_raw: str, to_raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = path_names(from_raw)?
+        let to_names = path_names(to_raw)?
+        let a = walk(root, from_names, false, false, 0)?
+        if a.kind is .Missing { fail DocError.Missing }
+        let b = walk(root, to_names, false, false, a.links)?
+        if !(b.kind is .Missing) { fail DocError.Refused }
+        if a.kind is .Folder && is_within(b.folder, a.folder, a.name) { fail DocError.Refused }
+        rename_of(phys(root, a.folder, a.name), phys(root, b.folder, b.name))?
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}

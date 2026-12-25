@@ -1,0 +1,9 @@
+root @ROOT@
+get alias/2026/q3.txt
+put alias/new.txt x
+get reports/new.txt
+get leaf.txt
+put leaf.txt changed
+get hello.txt
+put ../escape.txt hi
+get ../escape.txt

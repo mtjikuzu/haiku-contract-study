@@ -1,0 +1,226 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+/// One parsed field. A group (type 8 or 9) keeps its fields in `items`. Any other field keeps
+/// the first eight bytes of its value in `head`. `len` is the length of the value on the wire.
+pub struct Field { pub kind: u8, pub len: u64, pub group: bool, pub head: Vec<u8>, pub items: Vec<Field> }
+
+/// State shared by one message's parse: the stated sizes of all its packed groups so far.
+pub struct Ctx { pub unpacked: u64 }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: ParseError) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Packed => "packed",
+        .TooBig => "toobig",
+        .Checksum => "checksum",
+    }
+}
+
+/// The most bytes a field of this type may hold.
+fn limit_for(kind: u8) -> u64 {
+    if kind == 7 { 4096 } else { 1024 }
+}
+
+/// Read a base-128 number at `buf[at]`, lowest 7 bits first, and move `at` past it. The top
+/// bit is set on every byte but the last, and there are at most 4 bytes.
+fn read_num(buf: [u8], mut at: u64, to: u64) -> u64 fails { ParseError } {
+    let value: u64 = 0
+    let shift: u64 = 0
+    let i: u64 = 0
+    while i < 4 {
+        if at >= to { fail ParseError.Packed }
+        let b = buf[at]
+        at += 1
+        value += (b & 127).to_u64() << shift
+        if b < 128 { return value }
+        shift += 7
+        i += 1
+    }
+    fail ParseError.Packed
+}
+
+/// Unpack the packed group `buf[from..to]` and parse the unpacked bytes as a row. `depth` is
+/// the number of groups around this one.
+fn parse_packed(buf: [u8], from: u64, to: u64, depth: u64, mut ctx: Ctx) -> Vec<Field> fails { ParseError } {
+    let p = from
+    let size = read_num(buf, mut p, to)?
+    // Check the stated size before unpacking, so a huge size costs no memory.
+    ctx.unpacked += size
+    if ctx.unpacked > 65536 { fail ParseError.TooBig }
+    let unpacked: Vec<u8> = []
+    while p < to {
+        let b = buf[p]
+        p += 1
+        if b < 128 {
+            let n = b.to_u64() + 1
+            if to - p < n { fail ParseError.Packed }
+            if unpacked.len() + n > size { fail ParseError.Packed }
+            let i: u64 = 0
+            while i < n {
+                unpacked.push(buf[p + i])
+                i += 1
+            }
+            p += n
+        } else {
+            let n = (b & 127).to_u64() + 3
+            let dist = read_num(buf, mut p, to)?
+            if dist == 0 || dist > unpacked.len() { fail ParseError.Packed }
+            if unpacked.len() + n > size { fail ParseError.Packed }
+            let i: u64 = 0
+            while i < n {
+                // A repeat may run into the bytes it is producing, so read the length each time.
+                let c = unpacked[unpacked.len() - dist]
+                unpacked.push(c)
+                i += 1
+            }
+        }
+    }
+    if unpacked.len() != size { fail ParseError.Packed }
+    parse_row(unpacked, 0, size, depth + 1, mut ctx)?
+}
+
+/// Parse the fields in `buf[from..to]`. `depth` is the number of groups around this row.
+fn parse_row(buf: [u8], from: u64, to: u64, depth: u64, mut ctx: Ctx) -> Vec<Field> fails { ParseError } {
+    let out: Vec<Field> = []
+    let at = from
+    // The sum of the bytes of this row that come before `at`, for checksums.
+    let sum: u64 = 0
+    while at < to {
+        let start = at
+        let kind = buf[at]
+        at += 1
+        if kind == 0 || kind > 10 { fail ParseError.BadType }
+        if (kind == 8 || kind == 9) && depth >= 4 { fail ParseError.BadType }
+        if at >= to { fail ParseError.Truncated }
+        let len: u64 = 0
+        let lb = buf[at]
+        at += 1
+        if lb < 128 {
+            len = lb.to_u64()
+        } else {
+            let n = (lb & 127).to_u64()
+            if n < 1 || n > 4 { fail ParseError.TooLong }
+            if to - at < n { fail ParseError.Truncated }
+            let i: u64 = 0
+            while i < n {
+                len = (len << 8) | buf[at + i].to_u64()
+                i += 1
+            }
+            at += n
+        }
+        if len > limit_for(kind) { fail ParseError.TooLong }
+        if to - at < len { fail ParseError.Truncated }
+        let end = at + len
+        let field = Field { kind, len, group: false, head: [], items: [] }
+        if kind == 8 {
+            field.group = true
+            field.items = parse_row(buf, at, end, depth + 1, mut ctx)?
+        } else if kind == 9 {
+            field.group = true
+            field.items = parse_packed(buf, at, end, depth, mut ctx)?
+        } else {
+            if kind == 10 {
+                if len != 4 { fail ParseError.Checksum }
+                let want: u64 = 0
+                let i: u64 = 0
+                while i < 4 {
+                    want = (want << 8) | buf[at + i].to_u64()
+                    i += 1
+                }
+                if (sum & 4294967295) != want { fail ParseError.Checksum }
+            }
+            let head = if len < 8 { len } else { 8 }
+            field.head = read_bytes(buf, at, FieldLen(head))
+        }
+        let i = start
+        while i < end {
+            sum += buf[i].to_u64()
+            i += 1
+        }
+        at = end
+        out.push(field)
+    }
+    out
+}
+
+pub fn parse(buf: [u8]) -> Vec<Field> fails { ParseError } {
+    let ctx = Ctx { unpacked: 0 }
+    parse_row(buf, 0, buf.len(), 0, mut ctx)?
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// One field as `type:length:first eight bytes in hex`, or as `type:[fields]` for a group.
+pub fn render(f: Field) -> str {
+    if f.group {
+        "${f.kind}:[${join(f.items)}]"
+    } else {
+        "${f.kind}:${f.len}:${hex(f.head)}"
+    }
+}
+
+/// The fields of a group, separated by single spaces.
+pub fn join(fields: Vec<Field>) -> str {
+    let out = ""
+    let first = true
+    for f in fields {
+        if !first { out.push(" ") }
+        first = false
+        out.push(render(f))
+    }
+    out
+}
+
+/// `ok` and then ` ` and each field.
+pub fn show(fields: Vec<Field>) -> str {
+    let out = "ok"
+    for f in fields {
+        out.push(" ")
+        out.push(render(f))
+    }
+    out
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        show(parse(bytes)?)
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

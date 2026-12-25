@@ -1,0 +1,12 @@
+root @ROOT@
+put reports/2026/q4.txt q4 draft
+get reports/2026/q4.txt
+get reports\2026\q3.txt
+put .\new\deep\x\y.txt dos path
+get ./new/deep/x/y.txt
+put a/b/c/d/e/f.txt five
+put reports/2026/q4.txt replaced
+get reports/2026/q4.txt
+get ../etc
+get reports
+put reports/2026 nope

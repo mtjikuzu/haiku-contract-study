@@ -1,0 +1,114 @@
+/// The contract of the document store: what a document path is, and how one is read or written.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The name of one entry: a folder or a document.
+pub type DocName = str where is_plain_name(self)
+
+/// At most 4 folders, then the document name.
+pub struct DocPath { folders: Vec<DocName>, name: DocName }
+
+/// Turn untrusted text into a `DocName`, or refuse it.
+pub fn doc_name(s: str) -> DocName fails { DocError } {
+    if !is_plain_name(s) { fail DocError.Refused }
+    DocName(s.clone())
+}
+
+/// Turn a customer's path into a `DocPath`, or refuse it. A `\` counts as `/`, and one leading
+/// `./` is dropped. Anything else that is not a plain name, or more than 4 folders, is refused.
+pub fn doc_path(raw: str) -> DocPath fails { DocError } {
+    let slashed: str = raw.replace("\\", "/")
+    let rel: str = if slashed.starts_with("./") { slashed[2..].clone() } else { slashed }
+    let parts = rel.split("/")
+    if parts.len() == 0 || parts.len() > 5 { fail DocError.Refused }
+    let folders: Vec<DocName> = Vec.new()
+    for i in 0..parts.len() - 1 {
+        folders.push(doc_name(parts[i])?)
+    }
+    DocPath { folders, name: doc_name(parts[parts.len() - 1])? }
+}
+
+/// The kind of entry at `path`, never following a symlink. Nothing there is `Missing`.
+fn kind_of(path: str) -> std.sys.FileKind needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there { fail DocError.Missing }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    st.kind
+}
+
+/// Make sure `path` is a real folder: create it if nothing is there, refuse anything else.
+/// Never uses `make_dir_all`, which would follow a symlink.
+fn ensure_folder(path: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there {
+        std.sys.Fs.create_dir_mode(path, 493u32) catch { std.sys.IoError { .. } => fail DocError.Io }
+        return
+    }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if st.kind is .Dir { return }
+    fail DocError.Refused
+}
+
+/// Read the document at `path` under the store folder `root`. Symlinks are refused wherever
+/// they stand on the path.
+pub fn read_doc(root: str, path: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let dir: str = root.clone()
+    for folder in path.folders {
+        let f: str = folder.clone()
+        dir = "$dir/$f"
+        let k = kind_of(dir)?
+        if k is .Symlink { fail DocError.Refused }
+        if !(k is .Dir) { fail DocError.Missing }
+    }
+    let leaf: str = path.name.clone()
+    let file = "$dir/$leaf"
+    let k = kind_of(file)?
+    if k is .Symlink { fail DocError.Refused }
+    if k is .Dir { fail DocError.Missing }
+    std.sys.Fs.read_text(file) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` as the document at `path` under the store folder `root`, creating missing
+/// folders and replacing an older version. Symlinks, folders and other odd entries are refused.
+/// Everything is checked before anything is created, so a refused save leaves no folders behind.
+pub fn write_doc(root: str, path: DocPath, text: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let dir: str = root.clone()
+    for folder in path.folders {
+        let f: str = folder.clone()
+        dir = "$dir/$f"
+        let there = std.sys.Fs.exists(dir) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if there {
+            let st = std.sys.Fs.lstat(dir) catch { std.sys.IoError { .. } => fail DocError.Io }
+            if !(st.kind is .Dir) { fail DocError.Refused }
+        }
+    }
+    let leaf: str = path.name.clone()
+    let file = "$dir/$leaf"
+    let there = std.sys.Fs.exists(file) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if there {
+        let k = kind_of(file)?
+        if !(k is .File) { fail DocError.Refused }
+    }
+    dir = root.clone()
+    for folder in path.folders {
+        let f: str = folder.clone()
+        dir = "$dir/$f"
+        ensure_folder(dir)?
+    }
+    std.sys.write_text(file, text) catch { std.sys.IoError { .. } => fail DocError.Io }
+}

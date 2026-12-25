@@ -1,0 +1,11 @@
+root @ROOT@
+put a/b/c/d/e.txt deep
+get a/b/c/d/e.txt
+put a/b/c/d/x.txt ok deep
+get a/b/c/d/x.txt
+get a/b/c/d/e/f.txt
+put one/two/three/four/five/six.txt no
+get one
+put .\win\x.txt w
+get ./win/x.txt
+put win/x.txt

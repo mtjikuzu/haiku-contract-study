@@ -1,0 +1,18 @@
+root @ROOT@
+get other/abs
+get other/out
+get other/odd
+get other/empty
+get other/inner
+get other/dirlink
+get other/dirlink/2026/q3.txt
+get chain/k1
+get chain/j1
+link chain/m1 k1
+get chain/m1
+put chain/k1 x
+put chain/k1/x.txt hi
+get a/b/c/d/e/f/g/h/i.txt
+get a//b
+get a/
+get reports/2026/q3.txt/

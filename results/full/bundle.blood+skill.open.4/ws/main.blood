@@ -1,0 +1,60 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Split `s` at its first space into the word before it and the rest. With no space, the result is `s` alone.
+pub fn split_first(s: str) -> Vec<str> {
+    let parts: Vec<str> = Vec.new()
+    for i in 0..s.len() {
+        if s.byte(i) == ' ' {
+            parts.push(s[0..i].clone())
+            parts.push(s[i + 1..].clone())
+            return parts
+        }
+    }
+    parts.push(s.clone())
+    parts
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let args = split_first(line[4..].clone())
+            let reply = if args.len() == 2 { put(root, args[0], args[1]) } else { "err command" }
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let args = split_first(line[5..].clone())
+            let reply = if args.len() == 2 { link(root, args[0], args[1]) } else { "err command" }
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let args = split_first(line[5..].clone())
+            let reply = if args.len() == 2 { move_entry(root, args[0], args[1]) } else { "err command" }
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

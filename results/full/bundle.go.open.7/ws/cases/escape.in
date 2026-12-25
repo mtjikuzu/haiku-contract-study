@@ -1,0 +1,22 @@
+root @ROOT@
+link up ..
+get up
+link here .
+get here
+link loop loop
+get loop
+link bad a/.hidden
+get bad
+link empty2 a//b
+get empty2
+link deep2 a/b/../b/c/deep.txt
+get deep2
+link a/out ../..
+get a/out
+link gone nothere
+put gone/f.txt x
+link nope/x y
+link taken hello.txt
+link taken y
+put taken z
+put up/x y

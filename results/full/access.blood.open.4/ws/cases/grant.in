@@ -1,0 +1,20 @@
+user sue helpco support
+user ann acme editor
+user bob acme viewer
+doc d acme ann
+doc h helpco ann
+session s sue 100
+session b bob 100
+at 5 s read d
+grant acme 10
+at 9 s read d
+at 10 s read d
+grant acme 50
+at 20 s read d
+at 20 s write d
+share d sue
+at 20 s write d
+share d bob
+at 20 b write d
+at 20 s read h
+at 20 s write h

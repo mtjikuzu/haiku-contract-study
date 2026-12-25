@@ -1,0 +1,69 @@
+/// The contract of the token checker: what a key is, and what a verified token promises.
+namespace app
+
+pub enum TokenError { Malformed, Algorithm, Signature, Expired, Unknown, Audience, WrongType, Revoked, Reused }
+
+/// A signing key: at least 16 bytes.
+pub type Key = str where self.len() >= 16
+
+/// What a verified token says. `id` is empty for access tokens.
+pub struct Claims {
+    pub sub: str,
+    pub fam: str,
+    pub typ: str,
+    pub id: str,
+    pub iat: u64,
+    pub exp: u64,
+}
+
+/// Everything the checker remembers between commands.
+pub struct State {
+    pub keys: Map<str, str>,
+    pub retired: Map<str, u64>,
+    pub service: str,
+    pub cutoffs: Map<str, u64>,
+    pub revoked: Set<str>,
+    pub used: Set<str>,
+}
+
+/// Whether `tag` is the HMAC-SHA256 of `data` under `key`, compared in constant time.
+pub fn mac_ok(key: Key, data: str, tag: Vec<u8>) -> bool
+    requires tag.len() == 32
+{
+    let secret: str = key.clone()
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+/// Check a token `header.payload.tag` at time `now`: its key, its signature, its fields, its
+/// expiry and its service. Whatever it returns has not expired. Revocation and reuse are not
+/// checked here.
+pub fn verify_token(st: State, now: u64, token: str) -> Claims fails { TokenError }
+    ensures { c => c.exp > now }
+{
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    if field(header, "alg")? != "HS256" { fail TokenError.Algorithm }
+    let kid = field(header, "kid")?
+    let .Some(secret) = st.keys.lookup(kid) else { fail TokenError.Unknown }
+    if tag.len() != 32 { fail TokenError.Signature }
+    if !mac_ok(Key(secret), "${parts[0]}.${parts[1]}", tag) { fail TokenError.Signature }
+    let typ = field(payload, "typ")?
+    if typ != "access" && typ != "refresh" { fail TokenError.Malformed }
+    let sub = field(payload, "sub")?
+    let fam = field(payload, "fam")?
+    let aud = field(payload, "aud")?
+    let iat = number(field(payload, "iat")?)?
+    let exp = number(field(payload, "exp")?)?
+    let id = if typ == "refresh" { field(payload, "id")? } else { "" }
+    if iat > exp { fail TokenError.Malformed }
+    match st.retired.lookup(kid) {
+        .Some { value: at } => { if iat >= at { fail TokenError.Unknown } }
+        .None => {}
+    }
+    if exp <= now { fail TokenError.Expired }
+    if aud != st.service { fail TokenError.Audience }
+    Claims { sub, fam, typ, id, iat, exp }
+}

@@ -1,0 +1,207 @@
+/// The access service's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub struct Session { pub user: str, pub expires: u64 }
+
+pub struct Group { pub name: str, pub tenant: str }
+
+/// `from` lets `to` (a user or a group) act on `doc` at `level` (1 read, 2 write) until `until`.
+pub struct Delegation { pub from: str, pub to: str, pub doc: str, pub level: u8, pub until: u64 }
+
+pub struct State {
+    pub users: Map<str, User>,
+    pub docs: Map<str, Doc>,
+    pub sessions: Map<str, Session>,
+    pub groups: Map<str, Group>,
+    /// Memberships as "GROUP MEMBER" (names have no spaces).
+    pub joins: Set<str>,
+    pub delegations: Map<str, Delegation>,
+    pub suspended: Set<str>,
+}
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Denied) -> str {
+    match e {
+        .Session => "session",
+        .Unknown => "unknown",
+        .Tenant => "tenant",
+        .Role => "role",
+    }
+}
+
+pub fn role_of(s: str) -> Role fails { Denied } {
+    if s == "viewer" { return Role.Viewer }
+    if s == "editor" { return Role.Editor }
+    if s == "admin" { return Role.Admin }
+    fail Denied.Unknown
+}
+
+/// The user behind session `sid` at time `now`. A session is over once `now` reaches `expires`,
+/// and a suspended user has no sessions.
+pub fn session_user(st: State, now: u64, sid: str) -> User fails { Denied } {
+    let .Some(s) = st.sessions.get_view(sid) else { fail Denied.Session }
+    if now >= s.expires { fail Denied.Session }
+    if st.suspended.contains(s.user) { fail Denied.Session }
+    let .Some(u) = st.users.get_view(s.user) else { fail Denied.Session }
+    u.to_owned()
+}
+
+/// The level a read or a write needs: 1 or 2.
+pub fn needed(action: Action) -> u8 {
+    match action {
+        .Read => 1,
+        .Write => 2,
+    }
+}
+
+pub fn least(a: u8, b: u8) -> u8 {
+    if a < b { return a }
+    b
+}
+
+pub fn edge(group: str, member: str) -> str { "${group} ${member}" }
+
+/// Whether `member` belongs to `group` at all: both must exist and share a tenant.
+pub fn counts(st: State, group: str, member: str) -> bool {
+    let .Some(g) = st.groups.get_view(group) else { return false }
+    if st.users.get_view(member) is .Some(u) { return u.tenant == g.tenant }
+    let .Some(h) = st.groups.get_view(member) else { return false }
+    h.tenant == g.tenant
+}
+
+pub fn level_of(lvl: Map<str, u8>, name: str) -> u8 {
+    match lvl.lookup(name) {
+        .Some(v) => v,
+        .None => 0,
+    }
+}
+
+/// The level each user and group has on `doc` at `now`: 0 none, 1 read, 2 write. A user's own
+/// role counts first. Access flows along delegations and down memberships until nothing changes,
+/// so chains and cycles are covered, and a delegator's own level caps what they hand over.
+pub fn levels(st: State, now: u64, doc: Doc) -> Map<str, u8> {
+    let lvl: Map<str, u8> = Map.new()
+    for name in st.users.keys_view() {
+        let .Some(u) = st.users.get_view(name) else { continue }
+        lvl.insert(name.clone(), role_level(u.to_owned(), doc.clone()))
+    }
+    let changed = true
+    while changed {
+        changed = false
+        for id in st.delegations.keys_view() {
+            let .Some(d) = st.delegations.get_view(id) else { continue }
+            if d.doc != doc.name || now >= d.until || st.suspended.contains(d.from) { continue }
+            let g = least(level_of(lvl, d.from), d.level)
+            if g > level_of(lvl, d.to) {
+                lvl.insert(d.to.clone(), g)
+                changed = true
+            }
+        }
+        for j in st.joins.items_view() {
+            let p = j.split(" ")
+            if !counts(st, p[0], p[1]) { continue }
+            let g = level_of(lvl, p[0])
+            if g > level_of(lvl, p[1]) {
+                lvl.insert(p[1].clone(), g)
+                changed = true
+            }
+        }
+    }
+    lvl
+}
+
+pub fn decide(st: State, now: u64, sid: str, action: Action, doc_name: str) fails { Denied } {
+    let user = session_user(st, now, sid)?
+    let .Some(doc) = st.docs.get_view(doc_name) else { fail Denied.Unknown }
+    if level_of(levels(st, now, doc.to_owned()), user.name.clone()) >= needed(action) { return }
+    if user.tenant != doc.tenant { fail Denied.Tenant }
+    fail Denied.Role
+}
+
+/// One command. Returns the reply line, or an empty string when there is nothing to say.
+pub fn step(mut st: State, line: str) -> str fails { Denied, std.Malformed, std.Overflow } {
+    let w = line.split(" ")
+    if w.len() == 4 && w[0] == "user" {
+        st.users.insert(w[1].clone(), User { name: w[1].clone(), tenant: w[2].clone(), role: role_of(w[3])? })
+        return ""
+    }
+    if w.len() == 4 && w[0] == "doc" {
+        st.docs.insert(w[1].clone(), Doc { name: w[1].clone(), tenant: w[2].clone(), owner: w[3].clone() })
+        return ""
+    }
+    if w.len() == 4 && w[0] == "session" {
+        st.sessions.insert(w[1].clone(), Session { user: w[2].clone(), expires: std.num.parse_u64(w[3])? })
+        return ""
+    }
+    if w.len() == 3 && w[0] == "group" {
+        st.groups.insert(w[1].clone(), Group { name: w[1].clone(), tenant: w[2].clone() })
+        return ""
+    }
+    if w.len() == 3 && w[0] == "join" {
+        st.joins.insert(edge(w[1], w[2]))
+        return ""
+    }
+    if w.len() == 3 && w[0] == "leave" {
+        st.joins.remove(edge(w[1], w[2]))
+        return ""
+    }
+    if w.len() == 7 && w[0] == "delegate" && (w[5] == "read" || w[5] == "write") {
+        let level: u8 = if w[5] == "read" { 1 } else { 2 }
+        st.delegations.insert(w[1].clone(), Delegation {
+            from: w[2].clone(), to: w[3].clone(), doc: w[4].clone(), level: level,
+            until: std.num.parse_u64(w[6])?,
+        })
+        return ""
+    }
+    if w.len() == 2 && w[0] == "revoke" {
+        st.delegations.remove(w[1].clone())
+        return ""
+    }
+    if w.len() == 2 && w[0] == "suspend" {
+        st.suspended.insert(w[1].clone())
+        return ""
+    }
+    if w.len() == 2 && w[0] == "resume" {
+        st.suspended.remove(w[1].clone())
+        return ""
+    }
+    if w.len() == 5 && w[0] == "at" && (w[3] == "read" || w[3] == "write") {
+        let action = if w[3] == "read" { Action.Read } else { Action.Write }
+        decide(st, std.num.parse_u64(w[1])?, w[2], action, w[4])?
+        return "allow"
+    }
+    "err command"
+}
+
+pub fn run(input: str) -> str {
+    let st = State {
+        users: Map.new(), docs: Map.new(), sessions: Map.new(), groups: Map.new(),
+        joins: Set.new(), delegations: Map.new(), suspended: Set.new(),
+    }
+    let out = ""
+    for line in input.lines() {
+        if line.is_empty() { continue }
+        let reply = try { step(mut st, line)? } catch {
+            std.Malformed { .. } => "err command",
+            std.Overflow { .. } => "err command",
+            e => "deny ${reason(e)}",
+        }
+        if !reply.is_empty() { out.push("$reply\n") }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

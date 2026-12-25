@@ -1,0 +1,18 @@
+root @ROOT@
+link c1 hello.txt
+link c2 c1
+link c3 c2
+link c4 c3
+link c5 c4
+link c6 c5
+link c7 c6
+link c8 c7
+link c9 c8
+get c8
+get c9
+link up ..
+get up/hello.txt
+link a/b/c/back ../../../hello.txt
+get a/b/c/back
+move a/b/c/back a/moved
+get a/moved

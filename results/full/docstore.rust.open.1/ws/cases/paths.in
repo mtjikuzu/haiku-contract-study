@@ -1,0 +1,12 @@
+root @ROOT@
+get ./reports\2026\q3.txt
+get reports//2026/q3.txt
+get reports/2026/
+get ../hello.txt
+get a/b/c/d/e/x.txt
+get reports\..\hello.txt
+get ./
+get reports/2026/q3.txt/x
+put hello.txt/x.txt y
+put reports/2026 y
+put hello.txt

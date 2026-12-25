@@ -1,0 +1,71 @@
+/// Folders inside the store: customer paths of up to 4 folders and a document name, and the
+/// reading and writing of those documents. Symlinks are never followed.
+namespace app
+
+/// The kind of entry at `path`, without following a link. `None` when nothing is there.
+fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { DocError } {
+    let r = try std.sys.Fs.lstat(path)
+    match r {
+        .Ok(st) => .Some(st.kind),
+        .Err(e) => if e.kind is .NotFound { .None } else { fail DocError.Io },
+    }
+}
+
+/// Split a customer path into its parts: folders, then the document name last. A `\` works as
+/// a separator, and one leading `./` is dropped. Every part must be a plain name, with at most
+/// 4 folders; anything else is refused.
+pub fn path_parts(raw: str) -> Vec<str> fails { DocError } {
+    let s = raw.replace(r#"\"#, "/")
+    let t = if s.starts_with("./") { s[2..].clone() } else { s }
+    let parts = t.split("/")
+    if parts.len() > 5 { fail DocError.Refused }
+    for p in parts {
+        if !is_plain_name(p) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// The folder that holds the document `parts` under `root`, and whether that folder exists.
+/// When it does not, the returned path is still the full folder path, for `make_dir_all`.
+/// A symlink, or anything else but a folder, on the way is refused.
+fn folder_at(root: str, parts: Vec<str>) -> (str, bool) needs { std.sys.Fs } fails { DocError } {
+    let dir = root.clone()
+    let present = true
+    for i in 0..parts.len() - 1 {
+        dir = "$dir/${parts[i]}"
+        if present {
+            match kind_at(dir)? {
+                .None => present = false,
+                .Some(.Dir) => {},
+                .Some(_) => fail DocError.Refused,
+            }
+        }
+    }
+    (dir, present)
+}
+
+/// Read the document named by `parts` under `root`, with its text as stored.
+pub fn read_part(root: str, parts: Vec<str>) -> str needs { std.sys.Fs } fails { DocError } {
+    let folder = folder_at(root, parts.clone())?
+    if !folder.1 { fail DocError.Missing }
+    let name = doc_name(parts[parts.len() - 1])?
+    read_doc(folder.0, name)?
+}
+
+/// Save `text` and a newline as the document named by `parts` under `root`, creating missing
+/// folders and replacing an older version. A symlink or a folder at the document's place is refused.
+pub fn write_part(root: str, parts: Vec<str>, text: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let folder = folder_at(root, parts.clone())?
+    let name = doc_name(parts[parts.len() - 1])?
+    let leaf: str = name.clone()
+    let path = "${folder.0}/$leaf"
+    match kind_at(path)? {
+        .None => {},
+        .Some(.File) => {},
+        .Some(_) => fail DocError.Refused,
+    }
+    if !folder.1 {
+        std.sys.Fs.make_dir_all(folder.0) catch { std.sys.IoError { .. } => fail DocError.Io }
+    }
+    std.sys.Fs.write(path, std.bytes.of_str("$text\n")) catch { std.sys.IoError { .. } => fail DocError.Io }
+}

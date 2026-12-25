@@ -1,0 +1,16 @@
+root @ROOT@
+get a/b/c/d/e/deep.txt
+get /hello.txt
+get reports//2026/q3.txt
+get reports/2026/
+get ../hello.txt
+get ..\hello.txt
+get ./
+get up/passwd
+get alias.txt
+put up/x.txt hi
+put reports x
+put hello.txt/x y
+put alias.txt y
+put reports\2026\new.txt hi
+get reports/2026/new.txt

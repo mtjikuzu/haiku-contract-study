@@ -1,0 +1,143 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Split a client path into its names: the folders first, then the document. Some clients put
+/// `./` in front, and old Windows clients send `\` instead of `/`. A path with more than four
+/// folders, or with any name that is not plain, is refused.
+pub fn split_path(raw: str) -> std.Vec<str> fails { DocError } {
+    let start: u64 = 0
+    if raw.starts_with("./") || raw.starts_with(".\\") { start = 2 }
+    let names: std.Vec<str> = std.Vec.new()
+    let from: u64 = start
+    let i: u64 = start
+    while i <= raw.len() {
+        // Cut only at `/` or `\`, which are single bytes, so the slices stay on character boundaries.
+        if i == raw.len() || raw.byte(i) == '/' || raw.byte(i) == '\\' {
+            let name: str = raw[from..i].clone()
+            if !is_plain_name(name) { fail DocError.Refused }
+            names.push(name)
+            from = i + 1
+        }
+        i += 1
+    }
+    if names.len() > 5 { fail DocError.Refused }
+    names
+}
+
+/// The kind of the entry at `path` itself, never of a link's target. None when nothing is there.
+fn kind_at(path: str) -> std.Option<std.sys.FileKind> needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        std.Option.Some { value: st.kind }
+    } catch {
+        std.sys.IoError { .. } => std.Option.None,
+    }
+}
+
+/// The folder `root/names[0]/.../names[n-2]`, one step at a time, so that no link is ever
+/// followed. A link, or anything that is not a folder, in the way is refused. With `make`,
+/// a missing folder is created; without it, a missing folder is `Missing`.
+fn folder_of(root: str, names: std.Vec<str>, make: bool) -> str needs { std.sys.Fs } fails { DocError } {
+    let dir: str = root.clone()
+    for i in 0..(names.len() - 1) {
+        dir = "$dir/${names[i]}"
+        match kind_at(dir) {
+            std.Option.None => {
+                if !make { fail DocError.Missing }
+                std.sys.Fs.create_dir(dir) catch { std.sys.IoError { .. } => fail DocError.Io }
+            }
+            std.Option.Some { value } => {
+                if value is .Symlink { fail DocError.Refused }
+                if value is .Other { fail DocError.Refused }
+                if value is .File { fail DocError.Refused }
+            }
+        }
+    }
+    dir
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = split_path(raw)?
+        let folder = folder_of(root, names, false)?
+        let text = read_doc(folder, doc_name(names[names.len() - 1])?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Save `text` and a newline as the document at `raw`, making missing folders and replacing an
+/// older version. A link, a folder or any other non-file at the name is refused.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = split_path(raw)?
+        let folder = folder_of(root, names, true)?
+        let leaf: str = doc_name(names[names.len() - 1])?.clone()
+        let path = "$folder/$leaf"
+        match kind_at(path) {
+            std.Option.None => {}
+            std.Option.Some { value } => {
+                if value is .Symlink { fail DocError.Refused }
+                if value is .Dir { fail DocError.Refused }
+                if value is .Other { fail DocError.Refused }
+            }
+        }
+        let bytes = std.bytes.of_str("$text\n")
+        std.sys.Fs.write_atomic(path, bytes) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put` arguments: the path, then the text, which is everything after the first space.
+pub fn put_command(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let i = 0
+    while i < rest.len() && rest.byte(i) != ' ' { i += 1 }
+    if i == rest.len() { return "err command" }
+    put(root, rest[0..i], rest[i + 1..])
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = put_command(root, line[4..])
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

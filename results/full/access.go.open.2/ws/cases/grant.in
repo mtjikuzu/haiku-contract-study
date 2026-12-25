@@ -1,0 +1,28 @@
+user sue helpco support
+user ann acme editor
+user bob acme viewer
+user zoe evil viewer
+doc d acme ann
+doc h helpco zed
+session s sue 100
+session b bob 100
+session z zoe 100
+at 5 s read d
+grant acme 10
+at 9 s read d
+at 10 s read d
+grant acme 50
+at 10 s read d
+grant acme 5
+at 6 s read d
+at 6 s write d
+at 6 z read d
+share d zoe
+at 6 z read d
+share d nobody
+share h bob
+at 5 b write h
+share d bob
+at 5 b write d
+grant acme x
+share d

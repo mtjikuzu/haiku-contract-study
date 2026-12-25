@@ -1,0 +1,161 @@
+/// Walking a path through the store: names, folders and links, the way `cd -P` walks them.
+namespace app
+
+/// One name still to walk. `user` is true for a name the caller wrote, false for a name read from a link.
+priv struct Step {
+    name: str
+    user: bool
+}
+
+/// What a name is on disk, as the walk sees it. `Missing` means nothing is there (or a file sits in the middle).
+@derive(Copy)
+priv enum Kind { Missing, File, Dir, Link, Other }
+
+/// Where a walk ended: the physical folder holding the last name (names from the store root), that name, and what it is.
+/// An empty `name` with `Dir` means the walk ended on a folder itself, reached through `.` or `..` in a link.
+priv struct Place {
+    folder: Vec<str>
+    name: str
+    kind: Kind
+}
+
+/// Split a caller's path into its names. One to eight names, each following the naming rules, or refused.
+priv fn names_of(raw: str) -> Vec<str> fails { DocError } {
+    let names = raw.split("/")
+    if names.len() > 8 { fail DocError.Refused }
+    for n in names {
+        if !is_plain_name(n) { fail DocError.Refused }
+    }
+    names
+}
+
+/// Split a link's text into steps. Each part is `.`, `..` or a name that follows the naming rules, or the link is refused.
+priv fn link_steps(text: str) -> Vec<Step> fails { DocError } {
+    let out: Vec<Step> = []
+    for part in text.split("/") {
+        if !(part == "." || part == ".." || is_plain_name(part)) { fail DocError.Refused }
+        out.push(Step { name: part.clone(), user: false })
+    }
+    out
+}
+
+/// The steps of a link's text, then the steps still to walk after it.
+priv fn join_steps(move parts: Vec<Step>, move rest: Vec<Step>) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for s in move parts {
+        out.push(s)
+    }
+    for s in move rest {
+        out.push(s)
+    }
+    out
+}
+
+/// The physical path of `name` inside `folder`, where `folder` lists names from the store root `root`.
+priv fn path_of(root: str, folder: Vec<str>, name: str) -> str {
+    let p = "$root"
+    for s in folder {
+        p = "$p/$s"
+    }
+    "$p/$name"
+}
+
+/// `folder` with `name` added at the end.
+priv fn down(folder: Vec<str>, name: str) -> Vec<str> {
+    let out = folder.clone()
+    out.push(name.clone())
+    out
+}
+
+/// `folder` without its last name. The caller checks that `folder` is not empty.
+priv fn up(folder: Vec<str>) -> Vec<str> {
+    folder.slice(0, folder.len() - 1)
+}
+
+/// True when `inner` starts with every name of `outer`, so `inner` is `outer` or sits inside it.
+priv fn within(inner: Vec<str>, outer: Vec<str>) -> bool {
+    if inner.len() < outer.len() { return false }
+    for i in 0..outer.len() {
+        if inner[i] != outer[i] { return false }
+    }
+    true
+}
+
+/// What is at `path` itself, never what a link points to. Nothing there, or a file in the middle of a path, is `Missing`.
+priv fn entry_kind(path: str) -> Kind needs { std.sys.Fs } fails { DocError } {
+    let found: Option<std.sys.Stat> = try {
+        .Some(std.sys.Fs.lstat(path)?)
+    } catch {
+        std.sys.IoError { kind, .. } if kind is .NotFound | .NotDir => .None,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    match found {
+        .None => .Missing,
+        .Some(st) => match st.kind {
+            .File => .File,
+            .Dir => .Dir,
+            .Symlink => .Link,
+            .Other => .Other,
+        },
+    }
+}
+
+/// Walk `names` from the store root `root`, following links, and say where the walk ended.
+///
+/// `follow_last` says whether a link at the last name is followed (`get`) or returned as it is (`put`, `link`, `move`).
+/// `make` says whether a missing folder that the caller named is created on the way (`put` only).
+/// A link that leads to nothing is `Missing` and is never created. At most eight links are followed.
+/// `..` goes to the physical parent, and leaving the store is refused.
+priv fn walk(root: str, names: Vec<str>, follow_last: bool, make: bool) -> Place needs { std.sys.Fs } fails { DocError } {
+    let folder: Vec<str> = []
+    let todo: Vec<Step> = []
+    for n in names {
+        todo.push(Step { name: n.clone(), user: true })
+    }
+    let links: u64 = 0
+    while todo.len() > 0 {
+        let head = todo[0].clone()
+        let rest = todo.slice(1, todo.len())
+        let last = rest.len() == 0
+        if head.name == "." {
+            todo = rest
+        } else if head.name == ".." {
+            if folder.len() == 0 { fail DocError.Refused }
+            folder = up(folder)
+            todo = rest
+        } else {
+            let path = path_of(root, folder, head.name)
+            let kind = entry_kind(path)?
+            if kind is .Missing {
+                if last { return Place { folder: folder, name: head.name.clone(), kind: .Missing } }
+                if head.user && make {
+                    std.sys.Fs.create_dir(path) catch {
+                        std.sys.IoError { kind, .. } if kind is .NotFound | .NotDir => fail DocError.Missing,
+                        std.sys.IoError { .. } => fail DocError.Io,
+                    }
+                    folder = down(folder, head.name)
+                    todo = rest
+                } else {
+                    fail DocError.Missing
+                }
+            } else if kind is .Link {
+                if last && !follow_last { return Place { folder: folder, name: head.name.clone(), kind: .Link } }
+                links += 1
+                if links > 8 { fail DocError.Refused }
+                let text = std.sys.Fs.read_link(path) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                todo = join_steps(link_steps(text)?, rest)
+            } else if kind is .Dir {
+                if last { return Place { folder: folder, name: head.name.clone(), kind: .Dir } }
+                folder = down(folder, head.name)
+                todo = rest
+            } else {
+                if last { return Place { folder: folder, name: head.name.clone(), kind: kind } }
+                fail DocError.Missing
+            }
+        }
+    }
+    // Only `.` and `..` were left, so the walk ended on the folder it reached.
+    Place { folder: folder, name: "", kind: .Dir }
+}

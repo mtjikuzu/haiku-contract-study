@@ -1,0 +1,19 @@
+deny tenant
+deny tenant
+audit sue d
+allow
+deny tenant
+deny tenant
+audit sam d
+allow
+deny tenant
+allow
+deny tenant
+deny tenant
+deny role
+allow
+deny tenant
+audit sue e
+allow
+deny tenant
+deny tenant

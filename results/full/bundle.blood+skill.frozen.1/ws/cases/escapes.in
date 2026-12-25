@@ -1,0 +1,28 @@
+root @ROOT@
+link up ..
+get up/hello.txt
+link out ../hello.txt
+get out
+link abs /etc/passwd
+link self self
+get self
+link ring1 ring2
+link ring2 ring1
+get ring1/x
+link sp a b
+get sp
+link trail a/
+get trail/b
+link ok a/b/c/deep.txt
+get ok
+link dotdot a/b/c/..
+put dotdot/z.txt zz
+get a/b/z.txt
+link lone a/b/c
+get lone/nope.txt
+put lone2/x.txt y
+get lone2/x.txt
+link dangle nowhere
+put dangle/x.txt y
+put dangle y
+get dangle

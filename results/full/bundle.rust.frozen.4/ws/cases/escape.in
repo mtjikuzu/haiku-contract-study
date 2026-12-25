@@ -1,0 +1,21 @@
+root @ROOT@
+get tools/hello
+get tools/abs
+get tools/out
+get tools/loop
+get tools/bad
+get tools/dangling
+get tools/deep
+get tools/chain/k0
+get tools/chain/k8
+get tools/hello/x
+put tools/out/z.txt hi
+put tools/dangling/x.txt hi
+get tools/dangling/x.txt
+link tools/new ../../x
+get tools/new
+link tools/abs2 /etc
+move tools/hello tools/hello2
+get tools/hello2
+move tools tools/chain/inside
+move nope/x y

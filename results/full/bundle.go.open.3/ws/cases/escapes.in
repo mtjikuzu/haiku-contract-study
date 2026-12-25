@@ -1,0 +1,17 @@
+root @ROOT@
+link esc ../hello.txt
+get esc
+link abs /etc/passwd
+link deep/x ../../hello.txt
+link a/up ../..
+get a/up/hello.txt
+link a/loopA loopB
+link a/loopB loopA
+get a/loopA
+link a/bad x/
+get a/bad
+link a/dang nowhere
+get a/dang
+put a/dang/x y
+move a/b/c/deep.txt a/dang
+move a a/b/c/inside

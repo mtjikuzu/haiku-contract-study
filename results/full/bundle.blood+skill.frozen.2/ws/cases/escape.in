@@ -1,0 +1,9 @@
+root @ROOT@
+link up ../hello.txt
+get up
+link back reports/../hello.txt
+get back
+link reports/2026/up ../../../hello.txt
+get reports/2026/up
+link reports/2026/okk ../../hello.txt
+get reports/2026/okk

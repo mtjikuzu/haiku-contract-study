@@ -1,0 +1,44 @@
+root @ROOT@
+get tools/abs
+get tools/dangling
+get tools/loop
+get tools/out/hello.txt
+get tools/back
+get tools/tofolder
+get tools/tofolder/2026/q3.txt
+get tools/weird
+get tools/trailing
+get tools/dot
+get tools/up/hello.txt
+get tools/pipe
+get tools/m1
+get tools/k1
+get a/b/c/d/e/f/g/h/i.txt
+get a/../hello.txt
+get a//b
+get reports/2026/q3.txt/x
+get tools/dangling/x.txt
+put tools/dangling/x.txt hi
+put tools/abs/x hi
+put tools/tofolder hi
+put tools/newdir/x.txt via
+get tools/newdir/x.txt
+put tools/tofolder/made/y.txt made here
+get reports/made/y.txt
+move nope bad!name
+move tools/dangling moved.txt
+get moved.txt
+move tools/tofolder/2026 tools/tofolder/2026/z
+move tools/back tools/abs
+move hello.txt tools/abs
+link tools/rel ..
+get tools/rel/hello.txt
+link tools/rel2 ../..
+get tools/rel2/x
+link tools/empty 
+link tools/abs3 /etc
+link nope/x y
+link tools/abs z
+move nope/x y
+move hello.txt nope/x
+link a/../b y

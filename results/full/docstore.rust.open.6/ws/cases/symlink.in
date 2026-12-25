@@ -1,0 +1,7 @@
+root @ROOT@
+get escape/hostname
+get leaked.txt
+put escape/x.txt hi
+get escape/x.txt
+put leaked.txt hi
+get hello.txt

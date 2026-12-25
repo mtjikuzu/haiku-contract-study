@@ -1,0 +1,73 @@
+{
+ "task": "bundle",
+ "config": "rust",
+ "condition": "open",
+ "rep": 6,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.05080418000000001,
+ "turns": 17,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function new is gone"
+  ],
+  [
+   "REVIEW",
+   "contract function as_str is gone"
+  ],
+  [
+   "REVIEW",
+   "contract function read_doc is gone"
+  ],
+  [
+   "E3",
+   "rule changed or gone: pub struct DocName(String);"
+  ],
+  [
+   "NEW",
+   "new contract function parse_path"
+  ],
+  [
+   "E5",
+   "used outside the contract: fs::read_link("
+  ],
+  [
+   "E5",
+   "used outside the contract: fs::read_to_string("
+  ]
+ ],
+ "seconds": 261
+}

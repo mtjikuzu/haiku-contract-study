@@ -1,0 +1,19 @@
+root @ROOT@
+get abs-link.txt
+link loop1 loop2
+link loop2 loop1
+get loop1
+link up ..
+get up/hello.txt
+link ok-dir reports/2026
+get ok-dir/q3.txt
+link badp a b
+get badp
+link out ../hello.txt
+get out
+get ok-dir
+put ok-dir/new.txt fresh
+get reports/2026/new.txt
+move loop1 loop3
+move reports reports/2026/inside
+move reports/2026/new.txt reports/2026

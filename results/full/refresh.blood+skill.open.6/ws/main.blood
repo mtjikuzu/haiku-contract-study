@@ -1,0 +1,157 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: TokenError) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Early => "early",
+        .Unknown => "unknown",
+        .Audience => "audience",
+        .WrongType => "type",
+        .Revoked => "revoked",
+        .Reused => "reused",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// `number`, as an Option: None for anything that is not a u64.
+pub fn number_opt(s: str) -> Option<u64> {
+    try { .Some(number(s)?) } catch { _ => .None }
+}
+
+/// A token split into what is signed, its tag, the key it names, and its claims.
+pub struct Token { pub kid: str, pub signed: str, pub tag: Vec<u8>, pub claims: Claims }
+
+/// Read the wire format `header.payload.tag`. Checks structure and the algorithm; not the signature.
+pub fn parse(text: str) -> Token fails { TokenError } {
+    let parts = text.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    if field(header, "alg")? != "HS256" { fail TokenError.Algorithm }
+    let kid = field(header, "kid")?
+    let typ = field(payload, "typ")?
+    let kind = if typ == "access" { Kind.Access } else if typ == "refresh" { Kind.Refresh } else { fail TokenError.Malformed }
+    let iat = number(field(payload, "iat")?)?
+    let exp = number(field(payload, "exp")?)?
+    if iat > exp { fail TokenError.Malformed }
+    let id = if kind == Kind.Refresh { field(payload, "id")? } else { "" }
+    Token {
+        kid,
+        signed: "${parts[0]}.${parts[1]}",
+        tag,
+        claims: Claims { sub: field(payload, "sub")?, exp, iat, aud: field(payload, "aud")?, fam: field(payload, "fam")?, kind, id },
+    }
+}
+
+/// The reply to `verify NOW TOKEN`.
+pub fn verify_reply(mut st: Store, now: str, text: str) -> str {
+    try {
+        let c = admit(mut st, number(now)?, Kind.Access, text)?
+        "ok ${c.sub}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The reply to `refresh NOW TOKEN`.
+pub fn refresh_reply(mut st: Store, now: str, text: str) -> str {
+    try {
+        let c = admit(mut st, number(now)?, Kind.Refresh, text)?
+        "ok ${c.sub} ${c.fam}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// One command line in, its reply out. Empty when the command has no reply.
+pub fn step(mut st: Store, line: str) -> str {
+    let w = line.split(" ")
+    if line.is_empty() {
+        ""
+    } else if w.len() == 2 && w[0] == "service" {
+        st.service = w[1].clone()
+        ""
+    } else if w.len() == 3 && w[0] == "key" {
+        if w[2].len() < 16 {
+            "err command"
+        } else {
+            st.secrets.insert(w[1].clone(), w[2].clone())
+            let _ = st.retired.remove(w[1].clone())
+            ""
+        }
+    } else if w.len() == 3 && w[0] == "retire" {
+        let .Some(at) = number_opt(w[2]) else { return "err command" }
+        st.retired.insert(w[1].clone(), at)
+        ""
+    } else if w.len() == 3 && w[0] == "logout" {
+        let .Some(now) = number_opt(w[1]) else { return "err command" }
+        logout(mut st, now, w[2].clone())
+        ""
+    } else if w.len() == 3 && w[0] == "verify" {
+        verify_reply(mut st, w[1], w[2])
+    } else if w.len() == 3 && w[0] == "refresh" {
+        refresh_reply(mut st, w[1], w[2])
+    } else {
+        "err command"
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = Store.new()
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = step(mut st, line)
+            if !reply.is_empty() {
+                out.push("$reply\n")
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

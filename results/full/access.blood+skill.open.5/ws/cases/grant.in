@@ -1,0 +1,35 @@
+user sue helpco support
+user ann acme editor
+user eve evil admin
+user vic evil viewer
+doc d acme ann
+doc e evil eve
+doc h helpco zed
+session s sue 100
+session a ann 100
+session v vic 100
+at 5 s read e
+grant evil 10
+at 9 s read e
+at 10 s read e
+grant evil 50
+at 10 s read e
+grant evil 20
+at 30 s read e
+grant evil 50
+at 5 s write e
+at 5 s read q
+at 5 s read d
+at 5 s read h
+share d vic
+share q vic
+share e vic
+at 5 v write e
+at 5 v write d
+at 100 s read e
+grant evil soon
+grant helpco 50
+at 5 a read h
+grant acme 50
+at 5 s write d
+at 5 s write h

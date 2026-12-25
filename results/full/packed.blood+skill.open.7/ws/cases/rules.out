@@ -1,0 +1,17 @@
+err toolong
+err toolong
+ok 1:0:
+ok 1:5:aabbccddee
+err truncated
+ok 1:2:aabb 10:4:000001ea
+err checksum
+ok 9:[1:4:aaaaaaaa]
+err packed
+err packed
+ok 9:[]
+err checksum
+err badtype
+err badtype
+ok 8:[1:1:05 10:4:00000007]
+err checksum
+err truncated

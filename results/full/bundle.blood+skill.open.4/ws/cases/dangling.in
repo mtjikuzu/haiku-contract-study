@@ -1,0 +1,9 @@
+root @ROOT@
+link nowhere_link missing_dir
+put nowhere_link/x.txt y
+put nowhere_link x
+get nowhere_link
+move nowhere_link moved_link
+get moved_link
+link lk reports/2026
+move reports lk/inside

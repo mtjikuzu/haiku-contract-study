@@ -1,0 +1,13 @@
+ok ann f1
+err signature
+ok ann f1
+err reused
+err revoked
+err revoked
+ok ann f2
+err expired
+ok ann f2
+err audience
+ok ann
+err reused
+err revoked

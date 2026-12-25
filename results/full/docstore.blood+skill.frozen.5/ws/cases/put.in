@@ -1,0 +1,5 @@
+root @ROOT@
+put notes/new/one.txt first text
+get notes/new/one.txt
+put notes/new/one.txt second
+get notes/new/one.txt

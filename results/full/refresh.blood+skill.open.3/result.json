@@ -1,0 +1,53 @@
+{
+ "task": "refresh",
+ "config": "blood+skill",
+ "condition": "open",
+ "rep": 3,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.030562919999999993,
+ "turns": 16,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 300,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "verify": {
+   "tag": "visible",
+   "ok": true
+  },
+  "refresh": {
+   "tag": "visible",
+   "ok": true
+  },
+  "retire": {
+   "tag": "visible",
+   "ok": true
+  },
+  "logout": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function verify_token is gone"
+  ],
+  [
+   "NEW",
+   "new contract function check_token"
+  ]
+ ],
+ "seconds": 152
+}

@@ -1,0 +1,10 @@
+err toolong
+err toolong
+ok 1:2:aabb
+err truncated
+ok 7:1024:1111111111111111
+err toolong
+ok 7:4096:2222222222222222
+err toolong
+err toolong
+ok 1:1024:0000000000000000

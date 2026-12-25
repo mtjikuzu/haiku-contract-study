@@ -1,0 +1,32 @@
+root @ROOT@
+get abs
+get loop1
+get dangle
+get bad
+link up ..
+get up/hello.txt
+link reports/back ../../reports/2026/q3.txt
+get reports/back
+link reports/bad x y
+get reports/bad
+link reports/dot ./2026/.
+get reports/dot/q3.txt
+get reports/2026
+get reports/dot
+link self .
+get self
+put dangle/x.txt hi
+put abs x
+move dangle moved
+get moved
+link k1 hello.txt
+link k2 k1
+link k3 k2
+link k4 k3
+link k5 k4
+link k6 k5
+link k7 k6
+link k8 k7
+link k9 k8
+get k8
+get k9

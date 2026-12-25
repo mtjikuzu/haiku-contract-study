@@ -1,0 +1,229 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Why a token or a command is refused. `reason` gives the word after `err`.
+@derive(Copy)
+pub enum Refusal { Malformed, Algorithm, Signature, Expired, Unknown, Audience, Type, Revoked, Reused, Command }
+
+pub fn reason(e: Refusal) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Unknown => "unknown",
+        .Audience => "audience",
+        .Type => "type",
+        .Revoked => "revoked",
+        .Reused => "reused",
+        .Command => "command",
+    }
+}
+
+/// The reason for a format or signature error from the contract's `TokenError`.
+pub fn refuse(e: TokenError) -> Refusal {
+    match e {
+        .Malformed => Refusal.Malformed,
+        .Algorithm => Refusal.Algorithm,
+        .Signature => Refusal.Signature,
+        .Expired => Refusal.Expired,
+        .Early => Refusal.Malformed,
+        .Unknown => Refusal.Unknown,
+    }
+}
+
+/// Everything the checker remembers between commands.
+pub struct State {
+    /// The name of this service; a token for any other audience is refused.
+    pub service: str,
+    /// Secret of each key, by KID.
+    pub keys: Map<str, str>,
+    /// Tokens signed by a retired key with an `iat` at or after this time are refused.
+    pub retired: Map<str, u64>,
+    /// Tokens of a subject with an `iat` at or before this time are revoked.
+    pub logouts: Map<str, u64>,
+    /// Refresh tokens already used, by `family;id`.
+    pub used: Map<str, bool>,
+    /// Families that have been revoked after a reuse.
+    pub dead: Map<str, bool>,
+}
+
+/// A token's parts, read but not yet trusted: nothing here has been checked against a key.
+pub struct Parsed {
+    pub alg: str,
+    pub kid: str,
+    pub sub: str,
+    pub typ: str,
+    pub aud: str,
+    pub fam: str,
+    pub id: str,
+    pub iat: u64,
+    pub exp: u64,
+    pub tag: Vec<u8>,
+    /// `header.payload`, the text the tag covers.
+    pub signed: str,
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// A time argument of a command.
+pub fn time_of(s: str) -> u64 fails { Refusal } {
+    number(s) catch { e => fail refuse(e) }
+}
+
+/// Read `header.payload.tag` and its fields. Only the format is checked here.
+pub fn parse(token: str) -> Parsed fails { TokenError } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    let typ = field(payload, "typ")?
+    if typ != "access" && typ != "refresh" { fail TokenError.Malformed }
+    let iat = number(field(payload, "iat")?)?
+    let exp = number(field(payload, "exp")?)?
+    if iat > exp { fail TokenError.Malformed }
+    let id = if typ == "refresh" { field(payload, "id")? } else { "" }
+    let alg = field(header, "alg")?
+    let kid = field(header, "kid")?
+    if alg != "HS256" { fail TokenError.Algorithm }
+    Parsed {
+        alg,
+        kid,
+        sub: field(payload, "sub")?,
+        typ,
+        aud: field(payload, "aud")?,
+        fam: field(payload, "fam")?,
+        id,
+        iat,
+        exp,
+        tag,
+        signed: "${parts[0]}.${parts[1]}",
+    }
+}
+
+/// The claims of a token that has passed every check.
+pub struct Token { pub sub: str, pub fam: str, pub id: str }
+
+/// Check a token at time `now`, and that it is of type `want`. A refused token changes nothing.
+/// Reuse of a refresh token is checked by the caller, after this.
+pub fn check(st: State, now: u64, token: str, want: str) -> Token fails { Refusal } {
+    let p = parse(token) catch { e => fail refuse(e) }
+    let .Some(secret) = st.keys.lookup(p.kid.clone()) else { fail Refusal.Unknown }
+    if p.tag.len() != 32 { fail Refusal.Signature }
+    if !mac_ok(Key(secret), p.signed, p.tag) { fail Refusal.Signature }
+    match st.retired.lookup(p.kid.clone()) {
+        .Some(at) => if p.iat >= at { fail Refusal.Unknown },
+        .None => {},
+    }
+    if p.aud != st.service { fail Refusal.Audience }
+    if p.typ != want { fail Refusal.Type }
+    if p.exp <= now { fail Refusal.Expired }
+    match st.logouts.lookup(p.sub.clone()) {
+        .Some(cut) => if p.iat <= cut { fail Refusal.Revoked },
+        .None => {},
+    }
+    if st.dead.contains(p.fam.clone()) { fail Refusal.Revoked }
+    Token { sub: p.sub, fam: p.fam, id: p.id }
+}
+
+/// One command line. It gives the reply, which is empty when the command has none,
+/// or fails with the reason it is refused.
+pub fn command(mut st: State, line: str) -> str fails { Refusal } {
+    if line.is_empty() { return "" }
+    let w = line.split(" ")
+    if w.len() == 3 && w[0] == "key" {
+        if w[2].len() < 16 { fail Refusal.Command }
+        st.keys.insert(w[1].clone(), w[2].clone())
+        let _ = st.retired.remove(w[1].clone())
+        ""
+    } else if w.len() == 2 && w[0] == "service" {
+        st.service = w[1].clone()
+        ""
+    } else if w.len() == 3 && w[0] == "retire" {
+        let at = time_of(w[2]) catch { _ => fail Refusal.Command }
+        st.retired.insert(w[1].clone(), at)
+        ""
+    } else if w.len() == 3 && w[0] == "logout" {
+        let now = time_of(w[1]) catch { _ => fail Refusal.Command }
+        let newer = match st.logouts.lookup(w[2].clone()) {
+            .Some(old) => old < now,
+            .None => true,
+        }
+        if newer { st.logouts.insert(w[2].clone(), now) }
+        ""
+    } else if w.len() == 3 && w[0] == "verify" {
+        let t = check(st, time_of(w[1])?, w[2], "access")?
+        "ok ${t.sub}"
+    } else if w.len() == 3 && w[0] == "refresh" {
+        let t = check(st, time_of(w[1])?, w[2], "refresh")?
+        let seen = "${t.fam};${t.id}"
+        if st.used.contains(seen.clone()) {
+            st.dead.insert(t.fam.clone(), true)
+            fail Refusal.Reused
+        }
+        st.used.insert(seen, true)
+        "ok ${t.sub} ${t.fam}"
+    } else {
+        fail Refusal.Command
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = State {
+            service: "main",
+            keys: Map.new(),
+            retired: Map.new(),
+            logouts: Map.new(),
+            used: Map.new(),
+            dead: Map.new(),
+        }
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = command(mut st, line) catch { e => "err ${reason(e)}" }
+            if !reply.is_empty() { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

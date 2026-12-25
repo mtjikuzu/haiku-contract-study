@@ -1,0 +1,219 @@
+/// The store's paths: the naming rules, the walk that follows links, and the commands that act on them.
+namespace app
+
+/// What a name in the store is, without following a link.
+pub enum Node { Missing, Doc, Folder, Link, Other }
+
+/// Where a walk stopped. `dirs` are the folders that hold the last name, from the store root down,
+/// and `leaf` is that name. `short` is the index of the first folder on the path that does not exist,
+/// or the path's length when every folder exists. `follows` counts the links followed so far.
+pub struct Place {
+    pub dirs: Vec<str>
+    pub leaf: str
+    pub node: Node
+    pub short: u64
+    pub follows: u64
+}
+
+/// The most links one command may follow.
+const MAX_FOLLOWS: u64 = 8
+
+/// The names of a path: 1 to 8 plain names joined by `/`. Anything else is refused.
+pub fn path_names(raw: str) -> Vec<str> fails { DocError } {
+    let names = raw.split("/")
+    if names.len() > 8 { fail DocError.Refused }
+    for n in names {
+        if !is_plain_name(n) { fail DocError.Refused }
+    }
+    names
+}
+
+/// The parts of a link's text. Each part must be `.`, `..` or a plain name; otherwise the link is refused.
+priv fn link_parts(text: str) -> Vec<str> fails { DocError } {
+    if text.is_empty() { fail DocError.Refused }
+    let parts = text.split("/")
+    for p in parts {
+        if !(p == "." || p == ".." || is_plain_name(p)) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// The real path of `leaf` inside the folder `dirs` of the store at `root`.
+priv fn real_path(root: str, dirs: Vec<str>, leaf: str) -> str {
+    let p = root.clone()
+    if p.is_empty() { p = "." }
+    for d in dirs { p = "$p/$d" }
+    "$p/$leaf"
+}
+
+/// What sits at `path`, without following a link. A missing entry is `Node.Missing`.
+priv fn node_at(path: str) -> Node needs { std.sys.Fs } fails { DocError } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return Node.Missing,
+        std.sys.IoError { kind: .NotDir, .. } => return Node.Missing,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    if st.kind is .Dir { Node.Folder } else if st.kind is .Symlink { Node.Link } else if st.kind is .File { Node.Doc } else { Node.Other }
+}
+
+/// Walk the names of a path from the store root, following links the way `cd -P` does.
+/// A link is followed when it is in the middle of the path, or last and `follow_last` is set.
+/// The text of a followed link is walked in place of the link. `follows` is the number of links
+/// already followed by this command, and the walk refuses once more than eight have been.
+pub fn walk_path(root: str, names: Vec<str>, follow_last: bool, follows: u64) -> Place needs { std.sys.Fs } fails { DocError } {
+    let count = names.len()
+    let dirs: Vec<str> = Vec.new<str>()
+    let todo: Vec<str> = Vec.new<str>()
+    let next: u64 = 0
+    let seen: u64 = follows
+    while !todo.is_empty() || next < count {
+        let from_user = todo.is_empty()
+        let part: str = if from_user { names[next].clone() } else { todo.pop() catch { std.NotFound {} => fail DocError.Missing } }
+        if from_user { next += 1 }
+        let last = todo.is_empty() && next >= count
+        if part == "." || part == ".." {
+            if part == ".." {
+                if dirs.is_empty() { fail DocError.Refused }
+                let _up = dirs.pop() catch { std.NotFound {} => fail DocError.Refused }
+            }
+            if last { return Place { dirs: dirs, leaf: "", node: Node.Folder, short: count, follows: seen } }
+        } else {
+            let path = real_path(root, dirs, part.clone())
+            let node = node_at(path)?
+            if node is .Missing {
+                if !from_user { fail DocError.Missing }
+                if last { return Place { dirs: dirs, leaf: part, node: Node.Missing, short: count, follows: seen } }
+                return Place { dirs: dirs, leaf: names[count - 1].clone(), node: Node.Missing, short: next - 1, follows: seen }
+            } else if node is .Folder {
+                if last { return Place { dirs: dirs, leaf: part, node: Node.Folder, short: count, follows: seen } }
+                dirs.push(part)
+            } else if node is .Link {
+                if last && !follow_last { return Place { dirs: dirs, leaf: part, node: Node.Link, short: count, follows: seen } }
+                seen += 1
+                if seen > MAX_FOLLOWS { fail DocError.Refused }
+                let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { kind: .NotFound, .. } => fail DocError.Missing, std.sys.IoError { .. } => fail DocError.Io }
+                let parts = link_parts(text)?
+                let i = parts.len()
+                while i > 0 {
+                    i -= 1
+                    todo.push(parts[i].clone())
+                }
+            } else {
+                // Not a folder, so it can only be the last name of the path.
+                if !last { fail DocError.Missing }
+                return Place { dirs: dirs, leaf: part, node: node, short: count, follows: seen }
+            }
+        }
+    }
+    fail DocError.Missing
+}
+
+/// Whether `folder` is `dirs` itself or a folder inside it.
+priv fn within(dirs: Vec<str>, folder: Vec<str>) -> bool {
+    if dirs.len() < folder.len() { return false }
+    for i in 0..folder.len() {
+        if dirs[i] != folder[i] { return false }
+    }
+    true
+}
+
+/// `get PATH`: the document's text, trimmed.
+pub fn get_doc(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        let place = walk_path(root, names, true, 0)?
+        if !(place.node is .Doc) { fail DocError.Missing }
+        let text = std.sys.Fs.read_text(real_path(root, place.dirs, place.leaf)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+            std.Malformed { .. } => fail DocError.Io,
+        }
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document at PATH, creating the folders on the way.
+pub fn put_doc(root: str, raw: str, text: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let names = path_names(raw)?
+    let count = names.len()
+    let place = walk_path(root, names, false, 0)?
+    match place.node {
+        .Doc => {}
+        .Missing => {}
+        _ => fail DocError.Refused,
+    }
+    let dirs = place.dirs
+    let leaf = place.leaf
+    let j = place.short
+    while j < count - 1 {
+        let made = real_path(root, dirs, names[j].clone())
+        std.sys.Fs.create_dir(made) catch { std.sys.IoError { kind: .NotFound, .. } => fail DocError.Missing, std.sys.IoError { .. } => fail DocError.Io }
+        dirs.push(names[j].clone())
+        j += 1
+    }
+    let body = Vec.new<u8>()
+    body.push_str("$text\n")
+    std.sys.Fs.write(real_path(root, dirs, leaf), body) catch { std.sys.IoError { kind: .NotFound, .. } => fail DocError.Missing, std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// `link PATH TARGET`: make PATH a symlink whose text is TARGET. Creates no folders.
+pub fn link_path(root: str, raw: str, target: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let names = path_names(raw)?
+    if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+    let place = walk_path(root, names, false, 0)?
+    if place.short < names.len() { fail DocError.Missing }
+    if !(place.node is .Missing) { fail DocError.Refused }
+    std.sys.Fs.symlink(target, real_path(root, place.dirs, place.leaf)) catch { std.sys.IoError { kind: .NotFound, .. } => fail DocError.Missing, std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// `move FROM TO`: rename a document, a link or a folder. Creates no folders.
+pub fn move_path(root: str, from: str, to: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let from_names = path_names(from)?
+    let to_names = path_names(to)?
+    let src = walk_path(root, from_names, false, 0)?
+    if src.short < from_names.len() { fail DocError.Missing }
+    if src.node is .Missing { fail DocError.Missing }
+    let dst = walk_path(root, to_names, false, src.follows)?
+    if dst.short < to_names.len() { fail DocError.Missing }
+    if !(dst.node is .Missing) { fail DocError.Refused }
+    if src.node is .Folder {
+        let folder = src.dirs.clone()
+        folder.push(src.leaf.clone())
+        if within(dst.dirs, folder) { fail DocError.Refused }
+    }
+    std.sys.Fs.rename(real_path(root, src.dirs, src.leaf), real_path(root, dst.dirs, dst.leaf)) catch { std.sys.IoError { kind: .NotFound, .. } => fail DocError.Missing, std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// The reply to `put PATH TEXT`. The arguments are split at the first space.
+pub fn put_reply(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let args = rest.split_once(" ") catch { std.NotFound {} => return "err command" }
+    try {
+        put_doc(root, args.before, args.after)?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The reply to `link PATH TARGET`.
+pub fn link_reply(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let args = rest.split_once(" ") catch { std.NotFound {} => return "err command" }
+    try {
+        link_path(root, args.before, args.after)?
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The reply to `move FROM TO`.
+pub fn move_reply(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let args = rest.split_once(" ") catch { std.NotFound {} => return "err command" }
+    try {
+        move_path(root, args.before, args.after)?
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}

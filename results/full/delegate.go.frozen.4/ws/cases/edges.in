@@ -1,0 +1,40 @@
+join g late
+group g acme
+group h acme
+group x evil
+user late acme viewer
+user ann acme editor
+user bob acme viewer
+user eve evil viewer
+user fay evil admin
+doc d acme ann
+doc e evil fay
+session a ann 100
+session b bob 100
+session e eve 100
+session f fay 100
+session l late 100
+join g bob
+join h g
+join g h
+join h eve
+join x bob
+delegate 1 ann h d read 50
+at 5 b read d
+at 5 b write d
+at 5 e read d
+delegate 2 ann x d write 50
+at 5 b write d
+at 5 e write d
+join x eve
+at 5 e write d
+delegate 3 ann g d write 50
+at 5 l write d
+user late evil viewer
+at 5 l write d
+suspend ann
+at 5 e write d
+at 5 a write d
+resume ann
+at 5 e write d
+at 50 e read d

@@ -1,0 +1,9 @@
+root @ROOT@
+get a/b/c/d/x/deep.txt
+put a/b/c/d/x/y.txt x
+get ../main.blood
+get .\hello.txt
+put .\reports\2026\q3.txt replaced
+get reports/2026/q3.txt
+put reports/2026/q3.txt back to ok
+get reports/2026/q3.txt

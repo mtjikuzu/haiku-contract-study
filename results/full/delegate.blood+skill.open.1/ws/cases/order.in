@@ -1,0 +1,20 @@
+join late bob
+suspend zed
+delegate 9 ann late d write 50
+group late acme
+user bob acme viewer
+user ann acme editor
+doc d acme ann
+user zed acme admin
+user zz acme viewer
+session b bob 100
+session z zed 100
+session a ann 100
+session q zz 100
+at 5 b write d
+at 5 b read d
+delegate 9 ann late d write 50
+at 5 b write d
+at 5 b read d
+at 5 z read d
+at 5 q read d

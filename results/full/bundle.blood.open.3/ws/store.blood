@@ -1,0 +1,193 @@
+/// Resolving paths inside the store. The walk enters one folder at a time, each step a single plain
+/// name looked up with `lstat` inside a folder already known to be a real directory. No operating
+/// system path ever passes through a symlink, so nothing outside the store is read, changed or created.
+namespace app
+
+/// What `lstat` says about one entry.
+@derive(Copy)
+pub enum Entry { Missing, File, Folder, Link, Other }
+
+/// How far a walk goes. `Parent`: enter the folders before the last name and stop there.
+/// `Creating`: the same, and make any missing folders named directly by the path.
+/// `Leaf`: also look at the last name and follow it if it is a link.
+@derive(Copy)
+pub enum Mode { Parent, Creating, Leaf }
+
+/// Where a walk stopped. `stack` holds the real folders from the store root down to the folder
+/// holding `name`; `entry` says what `name` is (only looked at when the walk follows the last name).
+pub struct Found { stack: Vec<str>, name: str, entry: Entry, links: i64 }
+
+/// The most links one command may follow.
+pub fn max_links() -> i64 { 8 }
+
+pub fn kind_of(path: str) -> Entry needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there { return Entry.Missing }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    match st.kind {
+        .File => Entry.File,
+        .Dir => Entry.Folder,
+        .Symlink => Entry.Link,
+        .Other => Entry.Other,
+    }
+}
+
+/// The physical path of the folder `stack` inside `root`.
+pub fn join(root: str, stack: Vec<str>) -> str {
+    let p = root.clone()
+    for s in stack {
+        p = "$p/$s"
+    }
+    p
+}
+
+/// The names in reverse, so that popping gives them in order.
+fn reversed(move v: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    while !v.is_empty() {
+        out.push(v.pop() ?? "")
+    }
+    out
+}
+
+/// Walk `names` from the store root, under `mode`. Folders are entered; links are followed, and what a
+/// link's text names is walked in its place. `links` is how many links the command has followed so
+/// far; the walk returns the count again. Missing folders are made only when named directly by the
+/// path (never ones a link leads to), and only in `Creating` mode.
+priv fn walk(root: str, move names: Vec<str>, links: i64, mode: Mode) -> Found needs { std.sys.Fs } fails { DocError } {
+    let create = match mode {
+        .Creating => true,
+        _ => false,
+    }
+    let follow = match mode {
+        .Leaf => true,
+        _ => false,
+    }
+    let stack: Vec<str> = Vec.new()
+    let user = reversed(move names)
+    let pending: Vec<str> = Vec.new()
+    let count = links
+    loop {
+        let from_link = !pending.is_empty()
+        if !from_link && user.len() == 1 && !follow {
+            return Found { stack: stack, name: user.pop() ?? "", entry: Entry.Missing, links: count }
+        }
+        if !from_link && user.is_empty() { fail DocError.Refused }
+        let c = if from_link { pending.pop() ?? "" } else { user.pop() ?? "" }
+        let last = pending.is_empty() && user.is_empty()
+
+        if c == "." {
+            if last { return Found { stack: stack, name: "", entry: Entry.Folder, links: count } }
+            continue
+        }
+        if c == ".." {
+            if stack.is_empty() { fail DocError.Refused }
+            if last { return Found { stack: stack, name: "", entry: Entry.Folder, links: count } }
+            stack.pop() ?? ""
+            continue
+        }
+
+        let path = "${join(root, stack)}/$c"
+        let kind = kind_of(path)?
+        match kind {
+            .Missing => {
+                if last { return Found { stack: stack, name: c, entry: Entry.Missing, links: count } }
+                if create && !from_link {
+                    std.sys.Fs.create_dir_mode(path, 493) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    stack.push(c)
+                } else {
+                    fail DocError.Missing
+                }
+            },
+            .File => {
+                if last { return Found { stack: stack, name: c, entry: Entry.File, links: count } }
+                fail DocError.Missing
+            },
+            .Other => {
+                if last { return Found { stack: stack, name: c, entry: Entry.Other, links: count } }
+                fail DocError.Missing
+            },
+            .Folder => {
+                if last { return Found { stack: stack, name: c, entry: Entry.Folder, links: count } }
+                stack.push(c)
+            },
+            .Link => {
+                if count >= max_links() { fail DocError.Refused }
+                count = count + 1
+                let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                let targets = link_names(text)?
+                while !targets.is_empty() {
+                    pending.push(targets.pop() ?? "")
+                }
+            },
+        }
+    }
+    fail DocError.Refused
+}
+
+/// The text of the document at `names`, following links. Missing unless it is a regular file.
+pub fn read_path(root: str, move names: Vec<str>) -> str needs { std.sys.Fs } fails { DocError } {
+    let found = walk(root, move names, 0, Mode.Leaf)?
+    match found.entry {
+        .File => {},
+        _ => fail DocError.Missing,
+    }
+    let path = "${join(root, found.stack)}/${found.name}"
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `names`, replacing an older version. Folders
+/// named in the path are created; a link or folder already holding the name is refused.
+pub fn put_path(root: str, move names: Vec<str>, text: str) needs { std.sys.Fs } fails { DocError } {
+    let found = walk(root, move names, 0, Mode.Creating)?
+    let path = "${join(root, found.stack)}/${found.name}"
+    match kind_of(path)? {
+        .Missing => {},
+        .File => {},
+        _ => fail DocError.Refused,
+    }
+    let bytes: std.Vec<u8> = std.Vec.new()
+    bytes.push_str("$text\n")
+    std.sys.Fs.write(path, bytes) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Make `names` a symlink holding `target`. Creates no folders; the name must be free.
+pub fn link_path(root: str, move names: Vec<str>, target: str) needs { std.sys.Fs } fails { DocError } {
+    if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+    let found = walk(root, move names, 0, Mode.Parent)?
+    let path = "${join(root, found.stack)}/${found.name}"
+    match kind_of(path)? {
+        .Missing => {},
+        _ => fail DocError.Refused,
+    }
+    std.sys.Fs.symlink(target, path) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Rename whatever is at `from` (a link is moved as itself) to `to`. Nothing is overwritten,
+/// and a folder cannot go into itself.
+pub fn move_path(root: str, move src: Vec<str>, move dst: Vec<str>) needs { std.sys.Fs } fails { DocError } {
+    let f = walk(root, move src, 0, Mode.Parent)?
+    let from_path = "${join(root, f.stack)}/${f.name}"
+    let from_kind = kind_of(from_path)?
+    match from_kind {
+        .Missing => fail DocError.Missing,
+        _ => {},
+    }
+    let t = walk(root, move dst, f.links, Mode.Parent)?
+    let to_dir = join(root, t.stack)
+    let to_path = "$to_dir/${t.name}"
+    match kind_of(to_path)? {
+        .Missing => {},
+        _ => fail DocError.Refused,
+    }
+    match from_kind {
+        .Folder => {
+            if to_dir == from_path || to_dir.starts_with("$from_path/") { fail DocError.Refused }
+        },
+        _ => {},
+    }
+    std.sys.Fs.rename(from_path, to_path) catch { std.sys.IoError { .. } => fail DocError.Io }
+}

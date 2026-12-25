@@ -1,0 +1,29 @@
+user ann acme viewer
+user bob acme viewer
+user cat acme editor
+user dan acme viewer
+doc d acme ann
+session b bob 100
+session c cat 100
+session d dan 100
+delegate 1 bob dan d read 50
+delegate 2 dan bob d read 50
+delegate 3 cat bob d write 50
+at 5 b write d
+delegate 4 dan cat d read 50
+at 5 d read d
+at 5 d write d
+delegate 3 cat bob d read 50
+at 5 b write d
+at 5 b read d
+delegate 5 bob dan d write 50
+at 5 d write d
+at 50 d read d
+at 49 d write d
+delegate 6 ann dan d read 10
+at 5 d read d
+join g dan
+delegate 7 ann g d read 50
+at 5 d read d
+at 5 d wat d
+delegate 8 ann dan d read

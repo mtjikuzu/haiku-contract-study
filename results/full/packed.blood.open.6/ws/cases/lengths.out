@@ -1,0 +1,9 @@
+err toolong
+err toolong
+ok 1:1024:aaaaaaaaaaaaaaaa
+err toolong
+err toolong
+err toolong
+ok 7:4096:bbbbbbbbbbbbbbbb
+err truncated
+ok 1:2:aabb

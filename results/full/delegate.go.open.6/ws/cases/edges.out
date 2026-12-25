@@ -1,0 +1,12 @@
+deny session
+allow
+allow
+deny role
+allow
+deny role
+allow
+deny role
+deny role
+deny session
+allow
+allow

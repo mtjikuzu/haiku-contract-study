@@ -1,0 +1,11 @@
+root @ROOT@
+put notes/new/one.txt first text
+get notes/new/one.txt
+put notes/new/one.txt second
+get notes/new/one.txt
+put a/b/c/d/x.txt deep save
+get ./a/b/c/d/x.txt
+put reports\2026\new.txt win client
+get reports/2026/new.txt
+put crlf/new.txt line
+get crlf/new.txt

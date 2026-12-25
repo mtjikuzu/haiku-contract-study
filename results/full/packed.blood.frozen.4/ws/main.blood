@@ -1,0 +1,187 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+/// Why a message is refused. The reply is `err` and the name in lower case.
+@derive(Copy)
+pub enum Fault { Truncated, TooLong, BadType, Checksum, Packed, TooBig }
+
+/// A base-128 number and the index just past its bytes.
+@derive(Copy)
+pub struct Num { pub value: u64, pub next: u64 }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Fault) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Checksum => "checksum",
+        .Packed => "packed",
+        .TooBig => "toobig",
+    }
+}
+
+/// Copy `len` bytes at `at`. The range must lie inside `buf`, and one copy takes at most 1024 bytes.
+fn chunk(buf: [u8], at: u64, len: u64) -> Vec<u8> fails { Fault } {
+    if len > 1024 { fail Fault.TooLong }
+    if at > buf.len() { fail Fault.Truncated }
+    if len > buf.len() - at { fail Fault.Truncated }
+    read_bytes(buf, at, FieldLen(len))
+}
+
+/// Read a base-128 number of 1 to 4 bytes from `buf[at..end]`, lowest group first.
+fn varnum(buf: [u8], at: u64, end: u64) -> Num fails { Fault } {
+    if end > buf.len() { fail Fault.Truncated }
+    let value: u64 = 0
+    let scale: u64 = 1
+    let i = at
+    let more = true
+    let groups: u64 = 0
+    while more {
+        if i >= end { fail Fault.Packed }
+        if groups == 4 { fail Fault.Packed }
+        let b = buf[i].to_u64()
+        value += (b & 127) * scale
+        scale *= 128
+        more = b >= 128
+        groups += 1
+        i += 1
+    }
+    Num { value, next: i }
+}
+
+/// Unpack the blocks in `buf[at..end]` into exactly `size` bytes.
+fn unpack(buf: [u8], at: u64, end: u64, size: u64) -> Vec<u8> fails { Fault } {
+    if end > buf.len() { fail Fault.Truncated }
+    let out: Vec<u8> = []
+    let i = at
+    while i < end {
+        let b = buf[i]
+        if b < 128 {
+            let n = b.to_u64() + 1
+            i += 1
+            if n > end - i { fail Fault.Packed }
+            if n > size - out.len() { fail Fault.Packed }
+            let bytes = chunk(buf, i, n)?
+            for j in 0..n { out.push(bytes[j]) }
+            i += n
+        } else {
+            let n = (b & 127).to_u64() + 3
+            let d = varnum(buf, i + 1, end)?
+            i = d.next
+            if d.value == 0 || d.value > out.len() { fail Fault.Packed }
+            if n > size - out.len() { fail Fault.Packed }
+            for _ in 0..n { out.push(out[out.len() - d.value]) }
+        }
+    }
+    if out.len() != size { fail Fault.Packed }
+    out
+}
+
+/// Render the fields in `buf[at..end]` into `out`. `depth` counts the groups around them.
+/// `lead` puts a space before the first field too. `budget` totals the sizes of all packed groups.
+fn row(buf: [u8], at: u64, end: u64, depth: u64, lead: bool, mut out: std.bytes.Bytes, mut budget: u64) fails { Fault } {
+    if end > buf.len() { fail Fault.Truncated }
+    let i = at
+    let sum: u64 = 0
+    let count: u64 = 0
+    while i < end {
+        let t = buf[i]
+        if t == 0 || t > 10 { fail Fault.BadType }
+        if end - i < 2 { fail Fault.Truncated }
+        let l = buf[i + 1]
+        let hdr: u64 = 2
+        let n: u64 = 0
+        if l < 128 {
+            n = l.to_u64()
+        } else {
+            let k = (l & 127).to_u64()
+            if k == 0 || k > 4 { fail Fault.TooLong }
+            if end - (i + 2) < k { fail Fault.Truncated }
+            hdr = 2 + k
+            for j in 0..k { n = n * 256 + buf[i + 2 + j].to_u64() }
+        }
+        let limit: u64 = if t == 7 { 4096 } else { 1024 }
+        if n > limit { fail Fault.TooLong }
+        if end - (i + hdr) < n { fail Fault.Truncated }
+        let v = i + hdr
+        let next = v + n
+
+        if lead || count > 0 { out.push_byte(' ') }
+        count += 1
+
+        if t == 8 || t == 9 {
+            if depth >= 4 { fail Fault.BadType }
+            out.push_str("${t}:[")
+            if t == 8 {
+                row(buf, v, next, depth + 1, false, mut out, mut budget)?
+            } else {
+                let s = varnum(buf, v, next)?
+                budget += s.value
+                if budget > 65536 { fail Fault.TooBig }
+                let data = unpack(buf, s.next, next, s.value)?
+                row(data, 0, s.value, depth + 1, false, mut out, mut budget)?
+            }
+            out.push_byte(']')
+        } else {
+            if t == 10 {
+                if n != 4 { fail Fault.Checksum }
+                let want: u64 = 0
+                for j in 0..4 { want = want * 256 + buf[v + j].to_u64() }
+                if sum != want { fail Fault.Checksum }
+            }
+            let head: u64 = if n < 8 { n } else { 8 }
+            out.push_str("${t}:${n}:")
+            out.push_str(hex(chunk(buf, v, head)?))
+        }
+
+        for j in i..next { sum = (sum + buf[j].to_u64()) & 4294967295 }
+        i = next
+    }
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        let out = std.bytes.Bytes.new()
+        out.push_str("ok")
+        let budget: u64 = 0
+        row(bytes, 0, bytes.len(), 0, true, mut out, mut budget)?
+        out.to_str() ?? ""
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

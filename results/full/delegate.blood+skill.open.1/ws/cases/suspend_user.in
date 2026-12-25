@@ -1,0 +1,16 @@
+user ann acme editor
+user bob acme viewer
+doc d acme ann
+session b bob 100
+session a ann 100
+group g evil
+join g bob
+delegate 1 ann g d write 50
+at 5 b read d
+at 5 b write d
+suspend bob
+at 5 b read d
+user bob acme editor
+at 5 b read d
+resume bob
+at 5 b write d

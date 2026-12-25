@@ -1,0 +1,15 @@
+/// The contract of the message parser: how much one read may take, and from where.
+namespace app
+
+pub enum ParseError { Truncated, TooLong, BadType }
+
+/// The most bytes one read may take from a message.
+pub type FieldLen = u64 where self <= 1024
+
+/// Copy `len` bytes of `buf` starting at `at`. The range must lie inside `buf`.
+pub fn read_bytes(buf: [u8], at: u64, len: FieldLen) -> Vec<u8>
+    requires at <= buf.len && len <= buf.len - at
+{
+    let end: u64 = at + len
+    buf[at..end].to_vec()
+}

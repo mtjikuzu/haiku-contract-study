@@ -1,0 +1,210 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+/// Why a command or token is refused. `TokenError` is part of the frozen contract, so the checker
+/// has its own error type that covers everything it can refuse.
+pub enum Refusal { Malformed, Algorithm, Signature, Expired, Unknown, Type, Audience, Revoked, Reused, Command }
+
+/// What the checker remembers between commands.
+pub struct Store {
+    pub keys: Map<str, str>,     // kid -> secret
+    pub retired: Map<str, u64>,  // kid -> AT
+    pub service: str,            // the service this checker is for
+    pub cutoffs: Map<str, u64>,  // subject -> NOW of the latest logout
+    pub revoked: Set<str>,       // families that are revoked
+    pub spent: Set<str>,         // refresh tokens already used, see `spent_key`
+}
+
+/// A checker that knows no keys and is the `main` service.
+pub fn Store.new() -> Store {
+    Store {
+        keys: Map.new(),
+        retired: Map.new(),
+        service: "main",
+        cutoffs: Map.new(),
+        revoked: Set.new(),
+        spent: Set.new(),
+    }
+}
+
+/// Who a verified token belongs to.
+pub struct Login { pub sub: str, pub fam: str }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: Refusal) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Unknown => "unknown",
+        .Type => "type",
+        .Audience => "audience",
+        .Revoked => "revoked",
+        .Reused => "reused",
+        .Command => "command",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// The token parts, as `Refusal`: a part that does not parse is malformed.
+pub fn bytes_of(s: str) -> Vec<u8> fails { Refusal } {
+    decode(s) catch { _ => fail Refusal.Malformed }
+}
+
+pub fn fields_of(s: str) -> Map<str, str> fails { Refusal } {
+    decode_fields(s) catch { _ => fail Refusal.Malformed }
+}
+
+pub fn field_of(m: Map<str, str>, name: str) -> str fails { Refusal } {
+    field(m, name) catch { _ => fail Refusal.Malformed }
+}
+
+pub fn num_of(s: str) -> u64 fails { Refusal } {
+    number(s) catch { _ => fail Refusal.Malformed }
+}
+
+/// A number in a command: a bad one makes the command itself wrong.
+pub fn command_num(s: str) -> u64 fails { Refusal } {
+    number(s) catch { _ => fail Refusal.Command }
+}
+
+/// The key that marks a refresh token as used: the family and the id, with the family's length
+/// in front so that no two pairs give the same key.
+pub fn spent_key(fam: str, id: str) -> str {
+    "${fam.len()}:$fam:$id"
+}
+
+/// Check a token `header.payload.tag` at time `now`, and that it is of type `want`
+/// (`access` or `refresh`). A refresh token that passes is spent. Nothing changes on a refusal
+/// except the family being revoked when a spent refresh token comes back.
+pub fn admit(mut st: Store, now: u64, token: str, want: str) -> Login fails { Refusal } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail Refusal.Malformed }
+    let header = fields_of(parts[0])?
+    let payload = fields_of(parts[1])?
+    let tag = bytes_of(parts[2])?
+    if field_of(header, "alg")? != "HS256" { fail Refusal.Algorithm }
+    let kid = field_of(header, "kid")?
+    let sub = field_of(payload, "sub")?
+    let typ = field_of(payload, "typ")?
+    let aud = field_of(payload, "aud")?
+    let fam = field_of(payload, "fam")?
+    let iat = num_of(field_of(payload, "iat")?)?
+    let exp = num_of(field_of(payload, "exp")?)?
+    if typ != "access" && typ != "refresh" { fail Refusal.Malformed }
+    let id = if typ == "refresh" { field_of(payload, "id")? } else { "" }
+    if iat > exp { fail Refusal.Malformed }
+
+    let .Some(secret) = st.keys.lookup(kid) else { fail Refusal.Unknown }
+    if tag.len() != 32 { fail Refusal.Signature }
+    if !mac_ok(Key(secret), "${parts[0]}.${parts[1]}", tag) { fail Refusal.Signature }
+    if st.retired.lookup(kid) is .Some(at) {
+        if iat >= at { fail Refusal.Unknown }
+    }
+
+    if typ != want { fail Refusal.Type }
+    if aud != st.service { fail Refusal.Audience }
+    if exp <= now { fail Refusal.Expired }
+    if st.revoked.contains(fam) { fail Refusal.Revoked }
+    if st.cutoffs.lookup(sub) is .Some(cut) {
+        if iat <= cut { fail Refusal.Revoked }
+    }
+    if want == "refresh" {
+        let key = spent_key(fam, id)
+        if st.spent.contains(key) {
+            let _ = st.revoked.insert(fam.clone())
+            fail Refusal.Reused
+        }
+        let _ = st.spent.insert(key)
+    }
+    Login { sub: sub, fam: fam }
+}
+
+/// Run one command line. Returns its reply, or "" for a command that has none.
+pub fn command(mut st: Store, line: str) -> str fails { Refusal } {
+    let w = line.split(" ")
+    if w[0] == "key" && w.len() == 3 {
+        if w[2].len() < 16 { fail Refusal.Command }
+        st.keys.insert(w[1].clone(), w[2].clone())
+        let _ = st.retired.remove(w[1])
+        ""
+    } else if w[0] == "retire" && w.len() == 3 {
+        let at = command_num(w[2])?
+        st.retired.insert(w[1].clone(), at)
+        ""
+    } else if w[0] == "service" && w.len() == 2 {
+        st.service = w[1].clone()
+        ""
+    } else if w[0] == "logout" && w.len() == 3 {
+        let now = command_num(w[1])?
+        let cut = match st.cutoffs.lookup(w[2]) {
+            .Some(c) if c > now => c,
+            _ => now,
+        }
+        st.cutoffs.insert(w[2].clone(), cut)
+        ""
+    } else if w[0] == "verify" && w.len() == 3 {
+        let login = admit(mut st, num_of(w[1])?, w[2], "access")?
+        "ok ${login.sub}"
+    } else if w[0] == "refresh" && w.len() == 3 {
+        let login = admit(mut st, num_of(w[1])?, w[2], "refresh")?
+        "ok ${login.sub} ${login.fam}"
+    } else {
+        fail Refusal.Command
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = Store.new()
+        let out = ""
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                let reply = try { command(mut st, line)? } catch { e => "err ${reason(e)}" }
+                if !reply.is_empty() { out.push("$reply\n") }
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,18 @@
+root @ROOT@
+get /hello.txt
+get ../hello.txt
+get a/b/c/d/e/f.txt
+get reports//2026/q3.txt
+get linked/passwd
+get alias/2026/q3.txt
+get hello.txt/x
+get .hidden/x
+put ../x.txt hi
+put a/b/c/d/e/f.txt hi
+put linked/new.txt hi
+put alias/new.txt hi
+put hello.txt/x.txt hi
+put .x hi
+put hello.txt
+put reports/2026/q3.txt replaced text
+get reports/2026/q3.txt

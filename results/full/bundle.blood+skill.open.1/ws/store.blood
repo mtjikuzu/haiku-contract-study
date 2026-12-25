@@ -1,0 +1,197 @@
+/// The store's walk: step through a path from the store root, following links, and the four
+/// commands that use it. Nothing here may touch a file outside the store folder.
+namespace app
+
+/// What sits at one name: nothing, a document, a folder, a link, or something else.
+@derive(Copy)
+pub enum Slot { Absent, File, Dir, Link, Other }
+
+/// A walk through the store. `dir` is the physical folder reached so far, as names from `root`;
+/// it never holds a link, so `..` is simply "drop the last name", as in `cd -P`. `links` counts
+/// the links this command has followed.
+pub struct Walk { root: str, dir: Vec<str>, links: u64 }
+
+/// Where a walk ended: `name` inside `Walk.dir`, and what it is. An empty name means `Walk.dir`.
+pub struct Found { name: str, slot: Slot }
+
+/// The most links one command may follow.
+pub const MAX_LINKS: u64 = 8
+
+pub fn walk_start(root: str) -> Walk {
+    Walk { root: root.clone(), dir: Vec.new<str>(), links: 0 }
+}
+
+/// The text of `name` inside the physical folder `dir`, under `root`.
+pub fn join_path(root: str, dir: Vec<str>, name: str) -> str {
+    let p = root.clone()
+    for d in dir {
+        p.push("/")
+        p.push(d)
+    }
+    p.push("/")
+    p.push(name)
+    p
+}
+
+/// What is at `path` itself. A link is reported as a link, never followed.
+fn slot_at(path: str) -> Slot needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        if st.kind is .Symlink { Slot.Link } else if st.kind is .Dir { Slot.Dir } else if st.kind is .File { Slot.File } else { Slot.Other }
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Slot.Absent,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Walk `parts` from the folder `w.dir`, following links. Returns the entry the last part names,
+/// with `w.dir` left as the folder that holds it; the entry itself is not entered. Every other
+/// part must end at a folder, or the walk is `err missing`. With `follow_last` false, a link named
+/// last is returned as it is. With `create`, folders named in the walk that do not exist are made
+/// (only put asks for this; the parts of a link are never created).
+priv fn walk(mut w: Walk, parts: Vec<str>, follow_last: bool, create: bool) -> Found needs { std.sys.Fs } fails { DocError } {
+    let n = parts.len()
+    for i in 0..n {
+        let name = parts[i].clone()
+        let last = i + 1 == n
+        if name == ".." {
+            if w.dir.is_empty() { fail DocError.Refused }
+            w.dir.truncate(w.dir.len() - 1)
+        }
+        if name == "." || name == ".." {
+            if last { return Found { name: "", slot: Slot.Dir } }
+        } else {
+            let path = join_path(w.root, w.dir, name)
+            let slot = slot_at(path)?
+            match slot {
+                .Absent => {
+                    if last { return Found { name: name, slot: Slot.Absent } }
+                    if !create { fail DocError.Missing }
+                    std.sys.Fs.make_dir_all(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    w.dir.push(name)
+                }
+                .Dir => {
+                    if last { return Found { name: name, slot: Slot.Dir } }
+                    w.dir.push(name)
+                }
+                .Link => {
+                    if last && !follow_last { return Found { name: name, slot: Slot.Link } }
+                    w.links += 1
+                    if w.links > MAX_LINKS { fail DocError.Refused }
+                    let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    let got = walk(mut w, link_parts(text)?, true, false)?
+                    if last { return got }
+                    match got.slot {
+                        .Dir => {
+                            if !got.name.is_empty() { w.dir.push(got.name) }
+                        }
+                        _ => fail DocError.Missing,
+                    }
+                }
+                .File => {
+                    if last { return Found { name: name, slot: Slot.File } }
+                    fail DocError.Missing
+                }
+                .Other => {
+                    if last { return Found { name: name, slot: Slot.Other } }
+                    fail DocError.Missing
+                }
+            }
+        }
+    }
+    fail DocError.Refused
+}
+
+/// Whether the folder `dir` is `base` or lies inside it.
+fn within(dir: Vec<str>, base: Vec<str>) -> bool {
+    if dir.len() < base.len() { return false }
+    for i in 0..base.len() {
+        if dir[i] != base[i] { return false }
+    }
+    true
+}
+
+/// `get PATH`: the document at PATH, trimmed.
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = plain_path(raw)?
+        let w = walk_start(root)
+        let found = walk(mut w, names, true, false)?
+        match found.slot {
+            .File => {
+                let text = std.sys.Fs.read_text(join_path(w.root, w.dir, found.name)) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                    std.Malformed { .. } => fail DocError.Io,
+                }
+                "ok ${text.trim()}"
+            }
+            .Other => fail DocError.Refused,
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document at PATH, replacing an older one.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = plain_path(raw)?
+        let w = walk_start(root)
+        let found = walk(mut w, names, false, true)?
+        let writable = found.slot is .Absent || found.slot is .File
+        if !writable { fail DocError.Refused }
+        std.sys.write_text(join_path(w.root, w.dir, found.name), "$text\n") catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: make PATH a symlink whose text is TARGET.
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = plain_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let w = walk_start(root)
+        let found = walk(mut w, names, false, false)?
+        if !(found.slot is .Absent) { fail DocError.Refused }
+        std.sys.Fs.symlink(target, join_path(w.root, w.dir, found.name)) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: rename a document, a link or a folder. The last name of each is taken as it is.
+pub fn rename_entry(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = plain_path(from)?
+        let to_names = plain_path(to)?
+        let w = walk_start(root)
+        let src = walk(mut w, from_names, false, false)?
+        if src.slot is .Absent { fail DocError.Missing }
+        let src_dir = w.dir.clone()
+        let src_is_dir = src.slot is .Dir
+        w.dir = Vec.new<str>()
+        let dst = walk(mut w, to_names, false, false)?
+        if !(dst.slot is .Absent) { fail DocError.Refused }
+        if src_is_dir {
+            let own = src_dir.clone()
+            own.push(src.name.clone())
+            if within(w.dir, own) { fail DocError.Refused }
+        }
+        let from_path = join_path(w.root, src_dir, src.name)
+        let to_path = join_path(w.root, w.dir, dst.name)
+        std.sys.Fs.rename(from_path, to_path) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}

@@ -1,0 +1,63 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Split `s` at its first space: the word before it, and everything after it.
+/// Without a space, the whole of `s` is the word and the rest is empty.
+pub fn split_word(s: str) -> (str, str) {
+    for i in 0..s.len() {
+        if s.byte(i) == ' ' { return (s[0..i].clone(), s[i + 1..].clone()) }
+    }
+    (s.clone(), "")
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get_doc(root.clone(), line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let (path, text) = split_word(line[4..].clone())
+            let reply = put_doc(root, path, text)
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let (path, target) = split_word(line[5..].clone())
+            let reply = link_doc(root, path, target)
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let (from, to) = split_word(line[5..].clone())
+            let reply = move_doc(root, from, to)
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

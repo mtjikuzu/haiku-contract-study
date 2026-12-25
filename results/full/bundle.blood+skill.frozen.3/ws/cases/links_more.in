@@ -1,0 +1,26 @@
+root @ROOT@
+put d1/d2/k.txt kept
+put d1/f.txt phys
+link s d1/d2
+link t s/..
+get t/f.txt
+link up ../x
+get up
+link c1 d1/f.txt
+link c2 c1
+link c3 c2
+link c4 c3
+link c5 c4
+link c6 c5
+link c7 c6
+link c8 c7
+link c9 c8
+get c8
+get c9
+move d1 s/moved
+move d1/f.txt d1/d2/q.txt
+get s/q.txt
+get t/q.txt
+link dangler nowhere
+put dangler/x v
+get d1/nowhere/x

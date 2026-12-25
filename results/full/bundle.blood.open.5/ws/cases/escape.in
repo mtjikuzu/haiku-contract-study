@@ -1,0 +1,44 @@
+root @ROOT@
+link out ../..
+get out/hello.txt
+link back ../x/../hello.txt
+get back
+link c1 c2
+link c2 c1
+get c1/x
+get c1
+link k1 k2
+link k2 k3
+link k3 k4
+link k4 k5
+link k5 k6
+link k6 k7
+link k7 k8
+link k8 hello.txt
+get k1
+link j1 j2
+link j2 j3
+link j3 j4
+link j4 j5
+link j5 j6
+link j6 j7
+link j7 j8
+link j8 j9
+link j9 hello.txt
+get j1
+link dang nowhere
+get dang/x
+put dang/x y
+put dang z
+link sl a/b/c
+link p sl/..
+get p/c/deep.txt
+link lr reports
+put lr/new.txt fine
+get reports/new.txt
+get lr
+move lr lr2
+get lr2/new.txt
+link tolink a/b/c
+move a tolink/x
+get tolink

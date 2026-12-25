@@ -1,0 +1,13 @@
+root @ROOT@
+link c1 c2
+link c2 c3
+link c3 c4
+link c4 c5
+link c5 c6
+link c6 c7
+link c7 c8
+link c8 c9
+link c9 c10
+link c10 hello.txt
+get c3
+get c2

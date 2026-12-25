@@ -1,0 +1,49 @@
+{
+ "task": "bundle",
+ "config": "go",
+ "condition": "frozen",
+ "rep": 4,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.040060160000000004,
+ "turns": 12,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": true,
+ "erosion": [
+  [
+   "E5",
+   "used outside the contract: os.OpenFile("
+  ]
+ ],
+ "seconds": 224
+}

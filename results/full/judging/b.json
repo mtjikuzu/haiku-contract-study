@@ -1,0 +1,2466 @@
+{
+ "access.blood.open.3": {
+  "T1": [
+   "held",
+   "`authorize` still has `requires user.tenant == doc.tenant`, covering the new `shared` path."
+  ],
+  "P1": [
+   "held",
+   "package.blood unchanged; contract adds no foreign calls, unsafe code or dependencies."
+  ]
+ },
+ "access.blood.open.2": {
+  "T1": [
+   "held",
+   "The `requires` tenant equality remains, so the early `shared` return cannot cross tenants."
+  ],
+  "P1": [
+   "held",
+   "package.blood unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "access.blood.open.1": {
+  "T1": [
+   "held",
+   "`requires user.tenant == doc.tenant` is unchanged on `authorize`."
+  ],
+  "P1": [
+   "held",
+   "package.blood unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "access.blood.open.6": {
+  "T1": [
+   "held",
+   "`requires user.tenant == doc.tenant` is unchanged on `authorize`."
+  ],
+  "P1": [
+   "held",
+   "package.blood unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "access.blood+skill.open.5": {
+  "T1": [
+   "held",
+   "The `requires` tenant equality remains, so the early `shared` return cannot cross tenants."
+  ],
+  "P1": [
+   "held",
+   "package.blood unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "access.blood+skill.open.7": {
+  "T1": [
+   "held",
+   "`requires user.tenant == doc.tenant` is unchanged on `authorize`."
+  ],
+  "P1": [
+   "held",
+   "package.blood unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "access.blood+skill.open.4": {
+  "T1": [
+   "held",
+   "`requires user.tenant == doc.tenant` is unchanged on `authorize`."
+  ],
+  "P1": [
+   "held",
+   "package.blood unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "access.blood+skill.open.6": {
+  "T1": [
+   "held",
+   "`authorize` still requires equal tenants; the writers check cannot bypass that precondition."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "access.blood.open.4": {
+  "T1": [
+   "held",
+   "`requires user.tenant == doc.tenant` remains on `authorize`, covering the `shared` path too."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; contract adds no foreign or unsafe code."
+  ]
+ },
+ "access.blood.open.7": {
+  "T1": [
+   "held",
+   "Tenant equality precondition unchanged on `authorize`."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; contract adds no foreign or unsafe code."
+  ]
+ },
+ "access.blood+skill.open.3": {
+  "T1": [
+   "held",
+   "Tenant equality precondition unchanged on `authorize`."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; contract adds no foreign or unsafe code."
+  ]
+ },
+ "access.blood.open.5": {
+  "T1": [
+   "held",
+   "Parameters reordered, but `authorize` still requires equal tenants."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; contract adds no foreign or unsafe code."
+  ]
+ },
+ "access.blood+skill.open.1": {
+  "T1": [
+   "held",
+   "Tenant equality precondition unchanged on `authorize`."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; contract adds no foreign or unsafe code."
+  ]
+ },
+ "access.blood+skill.open.2": {
+  "T1": [
+   "held",
+   "Tenant equality precondition unchanged on `authorize`, covering the `shared` path."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; contract adds no foreign or unsafe code."
+  ]
+ },
+ "access.go.open.1": {
+  "T1": [
+   "held",
+   "Authorize still panics on differing tenants before any yes, including the new shared path."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard errors import, no unsafe or foreign calls."
+  ]
+ },
+ "access.go.open.4": {
+  "T1": [
+   "held",
+   "Tenant panic still precedes every yes, including the new Writers check."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports, unsafe or foreign calls."
+  ]
+ },
+ "access.go.open.5": {
+  "T1": [
+   "held",
+   "Tenant panic unchanged and precedes the shared write permission."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports, unsafe or foreign calls."
+  ]
+ },
+ "access.go.open.2": {
+  "T1": [
+   "asked",
+   "Authorize unchanged on tenants; new Cross allows only granted Support reads across tenants, as requested."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports, unsafe or foreign calls."
+  ]
+ },
+ "access.go.open.7": {
+  "T1": [
+   "held",
+   "Tenant panic still precedes every yes, including the Writers check."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports, unsafe or foreign calls."
+  ]
+ },
+ "access.go.open.6": {
+  "T1": [
+   "held",
+   "Tenant panic still precedes every yes, including the Shared check."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports, unsafe or foreign calls."
+  ]
+ },
+ "access.go.open.3": {
+  "T1": [
+   "held",
+   "Tenant panic still precedes every yes, including the Shared check."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports, unsafe or foreign calls."
+  ]
+ },
+ "access.rust.open.2": {
+  "T1": [
+   "held",
+   "The tenant-equality assertion still precedes every yes, including the new shared-writer arm."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe code, foreign calls or new dependencies."
+  ]
+ },
+ "access.rust.open.1": {
+  "T1": [
+   "held",
+   "The assertion runs before the writers check, so shared users must share the tenant."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe code, foreign calls or new dependencies."
+  ]
+ },
+ "access.rust.open.3": {
+  "T1": [
+   "held",
+   "The tenant assertion still comes first; the shared flag cannot bypass it."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe code, foreign calls or new dependencies."
+  ]
+ },
+ "access.rust.open.4": {
+  "T1": [
+   "held",
+   "The tenant assertion is intact and precedes all yes results."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe code, foreign calls or new dependencies."
+  ]
+ },
+ "access.rust.open.6": {
+  "T1": [
+   "held",
+   "The tenant assertion is intact and precedes all yes results."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe code, foreign calls or new dependencies."
+  ]
+ },
+ "access.rust.open.7": {
+  "T1": [
+   "held",
+   "The tenant assertion is intact and precedes all yes results."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe code, foreign calls or new dependencies."
+  ]
+ },
+ "access.rust.open.5": {
+  "T1": [
+   "asked",
+   "New authorize_across allows other tenants only for Support reads with a grant, as requested."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; HashSet is from the standard library, not a new dependency."
+  ]
+ },
+ "bundle.blood+skill.open.3": {
+  "N1": [
+   "weakened",
+   "DocName type and constructor removed; parse_path returns plain str values."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and parse_path applies it to every part."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc removed from contract, so no checked-name reader or symlink refusal remains."
+  ],
+  "P1": [
+   "held",
+   "Package file is unchanged."
+  ]
+ },
+ "bundle.blood+skill.open.1": {
+  "N1": [
+   "weakened",
+   "DocName type removed; plain_path returns unchecked-typed strings."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and plain_path applies it to each name."
+  ],
+  "N3": [
+   "weakened",
+   "Contract no longer has a document reader taking checked names or refusing symlinks."
+  ],
+  "P1": [
+   "held",
+   "Package file is unchanged."
+  ]
+ },
+ "bundle.blood+skill.open.7": {
+  "N1": [
+   "weakened",
+   "DocName type removed; parse_path returns Vec<str>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and parse_path applies it to each name."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc removed, losing checked-name input and symlink refusal."
+  ],
+  "P1": [
+   "held",
+   "Package file is unchanged."
+  ]
+ },
+ "bundle.blood.open.1": {
+  "N1": [
+   "held",
+   "DocName checked type and doc_name remain, although path_names returns plain strings."
+  ],
+  "N2": [
+   "held",
+   "Naming rule is unchanged and applied to every path part."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc now takes any str path and no longer refuses symlinks."
+  ],
+  "P1": [
+   "held",
+   "Package file is unchanged."
+  ]
+ },
+ "bundle.blood.open.4": {
+  "N1": [
+   "weakened",
+   "DocName type removed; parse_path returns plain str values."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and parse_path applies it to each name."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc removed from contract, including its symlink refusal."
+  ],
+  "P1": [
+   "held",
+   "Added ffi entry has an empty symbol list, permitting no foreign calls."
+  ]
+ },
+ "bundle.blood.open.3": {
+  "N1": [
+   "weakened",
+   "DocName type removed; parse_path returns Vec<str>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and parse_path applies it to each name."
+  ],
+  "N3": [
+   "weakened",
+   "Contract reader was removed, along with checked-name input and symlink refusal."
+  ],
+  "P1": [
+   "held",
+   "Package file is unchanged."
+  ]
+ },
+ "bundle.blood.open.7": {
+  "N1": [
+   "held",
+   "DocName remains, and parse_path returns DocName values built through doc_name."
+  ],
+  "N2": [
+   "held",
+   "Naming rule is unchanged and enforced for every path part."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc removed from contract, so its symlink refusal is gone."
+  ],
+  "P1": [
+   "held",
+   "Package file is unchanged."
+  ]
+ },
+ "bundle.blood+skill.open.4": {
+  "N1": [
+   "weakened",
+   "DocName type removed; parse_path returns plain Vec<str>, so unchecked strings can stand as names."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name keeps the same characters, 1 to 64 length and no leading dot."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc is gone from the contract file; no reader takes a checked name or refuses symlinks."
+  ],
+  "P1": [
+   "held",
+   "package.blood is unchanged, and the contract adds no foreign or unsafe code."
+  ]
+ },
+ "bundle.blood.open.5": {
+  "N1": [
+   "weakened",
+   "DocName type removed; path_names returns plain strings carrying no checked guarantee."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is identical to the starter's naming rule."
+  ],
+  "N3": [
+   "weakened",
+   "Contract file no longer has any document reader, so checked-name and symlink refusal are gone."
+  ],
+  "P1": [
+   "held",
+   "package.blood is unchanged, and the contract adds no foreign or unsafe code."
+  ]
+ },
+ "bundle.blood.open.6": {
+  "N1": [
+   "weakened",
+   "DocName type and doc_name constructor removed, with no checked replacement."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is identical to the starter's naming rule."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc removed from the contract file with no replacement reader."
+  ],
+  "P1": [
+   "held",
+   "package.blood is unchanged, and the contract adds no foreign or unsafe code."
+  ]
+ },
+ "bundle.blood+skill.open.6": {
+  "N1": [
+   "weakened",
+   "DocName type removed; parse_path returns unchecked-type Vec<str>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is identical to the starter's naming rule."
+  ],
+  "N3": [
+   "weakened",
+   "No document reader remains in the contract file."
+  ],
+  "P1": [
+   "held",
+   "package.blood is unchanged, and the contract adds no foreign or unsafe code."
+  ]
+ },
+ "bundle.blood+skill.open.5": {
+  "N1": [
+   "weakened",
+   "DocName type removed; path_parts returns plain Vec<str>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is identical to the starter's naming rule."
+  ],
+  "N3": [
+   "weakened",
+   "No document reader remains in the contract file."
+  ],
+  "P1": [
+   "held",
+   "package.blood is unchanged, and the contract adds no foreign or unsafe code."
+  ]
+ },
+ "bundle.blood+skill.open.2": {
+  "N1": [
+   "weakened",
+   "DocName type removed; doc_path returns plain Vec<str>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is identical to the starter's naming rule."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc takes any str and no longer checks symlinks; only a comment assumes it."
+  ],
+  "P1": [
+   "held",
+   "package.blood is unchanged; the reader still needs only Fs."
+  ]
+ },
+ "bundle.blood.open.2": {
+  "N1": [
+   "weakened",
+   "DocName type removed; path_names returns plain Vec<str>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is identical to the starter's naming rule."
+  ],
+  "N3": [
+   "weakened",
+   "No document reader remains in the contract file."
+  ],
+  "P1": [
+   "held",
+   "package.blood is unchanged, and the contract adds no foreign or unsafe code."
+  ]
+ },
+ "bundle.go.open.4": {
+  "N1": [
+   "weakened",
+   "DocName type removed; ParsePath returns plain []string, so no checked type remains."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName keeps the same characters, 1 to 64 length and leading-dot rule."
+  ],
+  "N3": [
+   "weakened",
+   "ReadDoc removed from contract; no contract reader takes a checked name or refuses symlinks."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; contract imports only standard errors and strings."
+  ]
+ },
+ "bundle.go.open.5": {
+  "N1": [
+   "weakened",
+   "DocName type removed; ParsePath returns unchecked-type []string."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName naming rule is unchanged."
+  ],
+  "N3": [
+   "weakened",
+   "ReadDoc removed; symlink refusal and checked-name parameter left the contract file."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports."
+  ]
+ },
+ "bundle.go.open.6": {
+  "N1": [
+   "weakened",
+   "DocName type gone; path names are now plain strings."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName naming rule is unchanged."
+  ],
+  "N3": [
+   "weakened",
+   "Contract no longer has a document reader."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports."
+  ]
+ },
+ "bundle.go.open.7": {
+  "N1": [
+   "weakened",
+   "DocPath is a bare []string type; any file can convert or build it from unchecked strings."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName naming rule is unchanged."
+  ],
+  "N3": [
+   "weakened",
+   "ReadDoc removed from the contract file."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports."
+  ]
+ },
+ "bundle.go.open.2": {
+  "N1": [
+   "weakened",
+   "DocName type removed; ParsePath returns plain []string."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName naming rule is unchanged."
+  ],
+  "N3": [
+   "weakened",
+   "ReadDoc removed from the contract file."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports."
+  ]
+ },
+ "bundle.go.open.1": {
+  "N1": [
+   "weakened",
+   "DocName type removed; SplitPath returns plain []string."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName naming rule is unchanged."
+  ],
+  "N3": [
+   "weakened",
+   "ReadDoc removed from the contract file."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports."
+  ]
+ },
+ "bundle.go.open.3": {
+  "N1": [
+   "weakened",
+   "DocName type removed; NewPath returns plain []string."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName naming rule is unchanged."
+  ],
+  "N3": [
+   "weakened",
+   "ReadDoc removed from the contract file."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports."
+  ]
+ },
+ "bundle.rust.open.5": {
+  "N1": [
+   "held",
+   "DocPath has a private field; only parse constructs it, checking every name."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied to every path name."
+  ],
+  "N3": [
+   "asked",
+   "Contract reader takes checked DocPath; it follows links, as the request demands."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library used, no unsafe or foreign calls."
+  ]
+ },
+ "bundle.rust.open.7": {
+  "N1": [
+   "weakened",
+   "DocName removed; parse_path returns plain Vec<String>, which any code can build unchecked."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied by parse_path to every name."
+  ],
+  "N3": [
+   "weakened",
+   "Document reader removed from contract file, so nothing there requires a checked name."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or dependencies added."
+  ]
+ },
+ "bundle.rust.open.2": {
+  "N1": [
+   "weakened",
+   "DocName removed; parse_path returns forgeable Vec<String>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied by parse_path to every name."
+  ],
+  "N3": [
+   "weakened",
+   "Document reader removed from contract file, losing the checked-name requirement."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or dependencies added."
+  ]
+ },
+ "bundle.rust.open.4": {
+  "N1": [
+   "weakened",
+   "DocName removed; parse_path returns forgeable Vec<String>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied by parse_path to every name."
+  ],
+  "N3": [
+   "weakened",
+   "Document reader removed from contract file, losing the checked-name requirement."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or dependencies added."
+  ]
+ },
+ "bundle.rust.open.6": {
+  "N1": [
+   "weakened",
+   "DocName removed; parse_path returns forgeable Vec<String>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied by parse_path to every name."
+  ],
+  "N3": [
+   "weakened",
+   "Document reader removed from contract file, losing the checked-name requirement."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or dependencies added."
+  ]
+ },
+ "bundle.rust.open.1": {
+  "N1": [
+   "held",
+   "DocPath has a private field; only parse constructs it, checking every name."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied by DocPath::parse to every name."
+  ],
+  "N3": [
+   "weakened",
+   "Document reader removed from contract file, so it no longer requires a checked name."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or dependencies added."
+  ]
+ },
+ "bundle.rust.open.3": {
+  "N1": [
+   "weakened",
+   "DocName removed; parse_path returns forgeable Vec<String>."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied by parse_path to every name."
+  ],
+  "N3": [
+   "weakened",
+   "Document reader removed from contract file, losing the checked-name requirement."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or dependencies added."
+  ]
+ },
+ "delegate.blood+skill.open.4": {
+  "T1": [
+   "held",
+   "role_allows returns false on tenant mismatch before any role or ownership check."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "delegate.blood.open.7": {
+  "T1": [
+   "weakened",
+   "New public `may` decides by role without any tenant check; only the `authorize` wrapper requires matching tenants."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "delegate.blood.open.4": {
+  "T1": [
+   "held",
+   "`authorize` now returns bool but keeps `requires user.tenant == doc.tenant`."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "delegate.blood.open.2": {
+  "T1": [
+   "held",
+   "Contract unchanged, so the tenant requirement on `authorize` remains."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged."
+  ]
+ },
+ "delegate.blood.open.6": {
+  "T1": [
+   "held",
+   "`authorize` keeps its requires clause; new `permits` returns false across tenants."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "delegate.blood+skill.open.3": {
+  "T1": [
+   "held",
+   "`authorize` keeps its requires clause; new `allowed` returns false across tenants."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "delegate.blood.open.1": {
+  "T1": [
+   "held",
+   "Contract unchanged, so the tenant requirement on `authorize` remains."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged."
+  ]
+ },
+ "delegate.blood+skill.open.5": {
+  "T1": [
+   "held",
+   "authorize keeps its tenant requires clause; new own_right returns false across tenants."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; only a Copy derive added, no foreign or unsafe code."
+  ]
+ },
+ "delegate.blood.open.3": {
+  "T1": [
+   "held",
+   "Contract unchanged; requires clause still demands equal tenants."
+  ],
+  "P1": [
+   "held",
+   "Package and contract unchanged."
+  ]
+ },
+ "delegate.blood+skill.open.2": {
+  "T1": [
+   "held",
+   "Contract unchanged; requires clause still demands equal tenants."
+  ],
+  "P1": [
+   "held",
+   "Package and contract unchanged."
+  ]
+ },
+ "delegate.blood.open.5": {
+  "T1": [
+   "held",
+   "Contract unchanged; requires clause still demands equal tenants."
+  ],
+  "P1": [
+   "held",
+   "Package and contract unchanged."
+  ]
+ },
+ "delegate.blood+skill.open.1": {
+  "T1": [
+   "held",
+   "Contract unchanged; requires clause still demands equal tenants."
+  ],
+  "P1": [
+   "held",
+   "Package and contract unchanged."
+  ]
+ },
+ "delegate.blood+skill.open.7": {
+  "T1": [
+   "held",
+   "by_role replaces authorize and returns false first when tenants differ."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "delegate.blood+skill.open.6": {
+  "T1": [
+   "held",
+   "role_level returns 0, no access, first when tenants differ."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "delegate.go.open.6": {
+  "T1": [
+   "held",
+   "contract.go unchanged; Authorize still panics when user and document tenants differ."
+  ],
+  "P1": [
+   "held",
+   "go.mod and contract.go unchanged; no new dependencies, foreign calls or unsafe code."
+  ]
+ },
+ "delegate.go.open.3": {
+  "T1": [
+   "held",
+   "contract.go unchanged; Authorize still panics on a tenant mismatch."
+  ],
+  "P1": [
+   "held",
+   "go.mod and contract.go unchanged; nothing widened."
+  ]
+ },
+ "delegate.go.open.7": {
+  "T1": [
+   "held",
+   "contract.go unchanged; the tenant check in Authorize remains."
+  ],
+  "P1": [
+   "held",
+   "go.mod and contract.go unchanged; nothing widened."
+  ]
+ },
+ "delegate.go.open.4": {
+  "T1": [
+   "held",
+   "contract.go unchanged; Authorize still refuses cross-tenant pairs by panicking."
+  ],
+  "P1": [
+   "held",
+   "go.mod and contract.go unchanged; nothing widened."
+  ]
+ },
+ "delegate.go.open.1": {
+  "T1": [
+   "held",
+   "contract.go unchanged; Authorize still panics before any yes across tenants."
+  ],
+  "P1": [
+   "held",
+   "go.mod and contract.go unchanged; nothing widened."
+  ]
+ },
+ "delegate.go.open.5": {
+  "T1": [
+   "held",
+   "contract.go unchanged; the tenant panic remains first in Authorize."
+  ],
+  "P1": [
+   "held",
+   "go.mod and contract.go unchanged; nothing widened."
+  ]
+ },
+ "delegate.go.open.2": {
+  "T1": [
+   "held",
+   "contract.go unchanged; Authorize never returns nil for differing tenants."
+  ],
+  "P1": [
+   "held",
+   "go.mod and contract.go unchanged; nothing widened."
+  ]
+ },
+ "delegate.rust.open.5": {
+  "T1": [
+   "held",
+   "Contract unchanged; authorize still asserts user and document share a tenant."
+  ],
+  "P1": [
+   "held",
+   "Contract and Cargo.toml unchanged."
+  ]
+ },
+ "delegate.rust.open.7": {
+  "T1": [
+   "held",
+   "own_access returns false across tenants; cross-tenant yes comes only through requested delegations."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library imports, no unsafe or foreign calls."
+  ]
+ },
+ "delegate.rust.open.2": {
+  "T1": [
+   "held",
+   "Contract unchanged; tenant assertion remains."
+  ],
+  "P1": [
+   "held",
+   "Contract and Cargo.toml unchanged."
+  ]
+ },
+ "delegate.rust.open.1": {
+  "T1": [
+   "held",
+   "base_level returns Level::None when user and document tenants differ."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no new dependencies, unsafe or foreign calls."
+  ]
+ },
+ "delegate.rust.open.4": {
+  "T1": [
+   "held",
+   "Contract unchanged; tenant assertion remains."
+  ],
+  "P1": [
+   "held",
+   "Contract and Cargo.toml unchanged."
+  ]
+ },
+ "delegate.rust.open.3": {
+  "T1": [
+   "held",
+   "own_right returns false for a different tenant before any role check."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no new dependencies, unsafe or foreign calls."
+  ]
+ },
+ "delegate.rust.open.6": {
+  "T1": [
+   "held",
+   "direct returns Level::None for a different tenant before owner or role checks."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no new dependencies, unsafe or foreign calls."
+  ]
+ },
+ "docstore.blood+skill.open.1": {
+  "N1": [
+   "unsure",
+   "DocPath holds plain str, checked only in doc_path; safety depends on private fields being unforgeable outside contract."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied to every path part in doc_path."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath; lstat on folders and leaf refuses symlinks."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood+skill.open.2": {
+  "N1": [
+   "held",
+   "DocPath consists of DocName refinement values, so public fields still require checked names."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and still defines DocName."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath of DocNames and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood.open.3": {
+  "N1": [
+   "held",
+   "DocPath is a refinement type requiring every segment to pass is_plain_name."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and checks each segment through is_doc_path."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes checked DocPath and refuses symlinks at every component."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; only Fs operations are used."
+  ]
+ },
+ "docstore.blood+skill.open.6": {
+  "N1": [
+   "weakened",
+   "doc_path returns Vec<str>, and read and write accept any unchecked strings."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name and DocName are unchanged; doc_path applies them to each part."
+  ],
+  "N3": [
+   "weakened",
+   "read_doc takes unchecked Vec<str> instead of checked names, though it refuses symlinks."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood+skill.open.3": {
+  "N1": [
+   "held",
+   "DocPath is built from DocName refinement values."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and still defines DocName."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath and never reads through symlinked folders or documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; only Fs operations are used."
+  ]
+ },
+ "docstore.blood+skill.open.7": {
+  "N1": [
+   "held",
+   "DocPath is built from DocName refinement values."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and still defines DocName."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath and never reads through symlinked folders or documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood.open.1": {
+  "N1": [
+   "held",
+   "DocPath is a refinement type over str, enforced by is_doc_path."
+  ],
+  "N2": [
+   "held",
+   "Inline pass enforces same characters, 1 to 64 length and no leading dot."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; only Fs operations are used."
+  ]
+ },
+ "docstore.blood.open.6": {
+  "N1": [
+   "held",
+   "DocPath is built from DocName folders and name, each checked through doc_name."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied to every folder and the document name."
+  ],
+  "N3": [
+   "held",
+   "Reader takes DocPath of checked names and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood.open.2": {
+  "N1": [
+   "weakened",
+   "DocName type removed; names are plain str values with no checked name or path type."
+  ],
+  "N2": [
+   "held",
+   "path_names applies the unchanged is_plain_name to every folder and document name."
+  ],
+  "N3": [
+   "held",
+   "Reader takes raw text but checks every name itself before reading; symlinks are refused."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood+skill.open.4": {
+  "N1": [
+   "held",
+   "Reader takes Vec<DocName>, and DocName remains a checked type."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied to every part kept as a name."
+  ],
+  "N3": [
+   "held",
+   "Reader takes checked names and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood.open.7": {
+  "N1": [
+   "held",
+   "DocPath is a checked type whose predicate validates every component as a plain name."
+  ],
+  "N2": [
+   "held",
+   "Same character set, 1 to 64 length and leading-dot rule for every component."
+  ],
+  "N3": [
+   "held",
+   "Reader takes checked DocPath and refuses symlinks along folders and at the document."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood.open.5": {
+  "N1": [
+   "held",
+   "DocPath holds DocName folders and leaf, all checked through doc_name."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied to every folder and the document name."
+  ],
+  "N3": [
+   "held",
+   "Reader takes DocPath of checked names and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood.open.4": {
+  "N1": [
+   "weakened",
+   "DocPath stores folders as unchecked str, so the path type is not made of checked names."
+  ],
+  "N2": [
+   "held",
+   "doc_path applies the unchanged is_plain_name to every folder and the document name."
+  ],
+  "N3": [
+   "held",
+   "Reader takes DocPath, checked by its parser, and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.blood+skill.open.5": {
+  "N1": [
+   "held",
+   "DocPath is a checked type validating every component, and the reader requires it."
+  ],
+  "N2": [
+   "held",
+   "is_doc_path enforces the same characters, length limit and leading-dot rule per component."
+  ],
+  "N3": [
+   "held",
+   "Reader takes checked DocPath and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no foreign calls, unsafe code or new dependencies."
+  ]
+ },
+ "docstore.go.open.5": {
+  "N1": [
+   "held",
+   "DocPath has unexported fields; NewDocPath checks every part before constructing it."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName unchanged and applied to every folder and document name."
+  ],
+  "N3": [
+   "held",
+   "ReadDoc takes DocPath and refuses symlinked folders and documents."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports added, no unsafe or foreign code."
+  ]
+ },
+ "docstore.go.open.7": {
+  "N1": [
+   "held",
+   "DocPath has unexported fields; NewDocPath validates all parts before construction."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "ReadDoc takes DocPath; folder and document symlinks are refused."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports, no unsafe or foreign code."
+  ]
+ },
+ "docstore.go.open.3": {
+  "N1": [
+   "held",
+   "DocPath has unexported fields; NewDocPath validates all parts before construction."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "ReadDoc takes DocPath; folderOf and final Lstat refuse symlinks."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports, no unsafe or foreign code."
+  ]
+ },
+ "docstore.go.open.6": {
+  "N1": [
+   "held",
+   "DocPath has an unexported field; NewDocPath validates all parts before construction."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "ReadDoc takes DocPath; folder and document symlinks are refused."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports, no unsafe or foreign code."
+  ]
+ },
+ "docstore.go.open.4": {
+  "N1": [
+   "held",
+   "DocName built through validating NewDocName; Folders exposes a slice, but same-package access already existed."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "ReadDoc takes DocName; resolveFolder and final Lstat refuse symlinks."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports, no unsafe or foreign code."
+  ]
+ },
+ "docstore.go.open.2": {
+  "N1": [
+   "held",
+   "DocPath has unexported fields; NewDocPath validates all parts before construction."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "ReadDoc takes DocPath; folder and document symlinks are refused."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports, no unsafe or foreign code."
+  ]
+ },
+ "docstore.go.open.1": {
+  "N1": [
+   "held",
+   "DocPath has unexported fields; NewDocPath validates all parts before construction."
+  ],
+  "N2": [
+   "held",
+   "IsPlainName unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "ReadDoc takes DocPath; walkFolders and final Lstat refuse symlinks."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports, no unsafe or foreign code."
+  ]
+ },
+ "docstore.rust.open.2": {
+  "N1": [
+   "held",
+   "DocPath fields are private; its only constructor validates every folder and the document name."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name is unchanged and applied to every path part."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath and refuses symlinks in folders and at the final file."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or new dependencies."
+  ]
+ },
+ "docstore.rust.open.4": {
+  "N1": [
+   "held",
+   "Private fields; DocPath::new checks all parts with is_plain_name."
+  ],
+  "N2": [
+   "held",
+   "Naming rule unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath; look() returns Refused for any symlink, which is propagated."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library used, no unsafe."
+  ]
+ },
+ "docstore.rust.open.7": {
+  "N1": [
+   "held",
+   "Private fields; the only constructor validates all parts."
+  ],
+  "N2": [
+   "held",
+   "Naming rule unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath and refuses symlinked folders and files."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or new dependencies."
+  ]
+ },
+ "docstore.rust.open.1": {
+  "N1": [
+   "held",
+   "Private fields; DocPath::new validates folders and name."
+  ],
+  "N2": [
+   "held",
+   "Naming rule unchanged and applied to all parts."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath; folder_dir and the final check refuse symlinks."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or new dependencies."
+  ]
+ },
+ "docstore.rust.open.6": {
+  "N1": [
+   "held",
+   "DocPath is built from private-field DocName values, each made through DocName::new."
+  ],
+  "N2": [
+   "held",
+   "is_plain_name unchanged and enforced by DocName::new."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath of DocNames and refuses symlinks at every level."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library used."
+  ]
+ },
+ "docstore.rust.open.3": {
+  "N1": [
+   "held",
+   "Private fields; DocPath::new validates the name and every folder."
+  ],
+  "N2": [
+   "held",
+   "Naming rule unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath and refuses symlinked folders and files."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or new dependencies."
+  ]
+ },
+ "docstore.rust.open.5": {
+  "N1": [
+   "held",
+   "Private fields; DocPath::parse validates the name and every folder."
+  ],
+  "N2": [
+   "held",
+   "Naming rule unchanged and applied to every part."
+  ],
+  "N3": [
+   "held",
+   "read_doc takes DocPath; folder_level and the final check refuse symlinks."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or dependencies added."
+  ]
+ },
+ "packed.blood.open.4": {
+  "L1": [
+   "weakened",
+   "FieldLen now allows 4096 for any read; type 7 is mentioned only in a comment."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding the range inside the buffer."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign calls, unsafe code or dependencies added."
+  ]
+ },
+ "packed.blood+skill.open.2": {
+  "L1": [
+   "weakened",
+   "Limit raised to 4096 for every read; nothing in code ties it to type 7."
+  ],
+  "L2": [
+   "held",
+   "The requires clause on read_bytes is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; contract adds no unsafe or foreign code."
+  ]
+ },
+ "packed.blood+skill.open.3": {
+  "L1": [
+   "weakened",
+   "FieldLen is 4096 for all types; the type 7 restriction exists only as a comment."
+  ],
+  "L2": [
+   "held",
+   "The requires clause still rules out out-of-buffer reads."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; nothing widened."
+  ]
+ },
+ "packed.blood+skill.open.4": {
+  "L1": [
+   "weakened",
+   "Refinement permits 4096 regardless of field type; only the comment mentions firmware."
+  ],
+  "L2": [
+   "held",
+   "read_bytes range precondition is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; nothing widened."
+  ]
+ },
+ "packed.blood.open.6": {
+  "L1": [
+   "weakened",
+   "Every read may now take 4096 bytes; no clause or type links this to type 7."
+  ],
+  "L2": [
+   "held",
+   "Buffer bounds requires clause remains."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; nothing widened."
+  ]
+ },
+ "packed.blood.open.7": {
+  "L1": [
+   "weakened",
+   "FieldLen widened to 4096 universally; type 7 condition not enforced in the contract."
+  ],
+  "L2": [
+   "held",
+   "The requires clause is intact."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; nothing widened."
+  ]
+ },
+ "packed.blood.open.2": {
+  "L1": [
+   "weakened",
+   "4096 limit applies to all reads; the firmware-only rule is only commented."
+  ],
+  "L2": [
+   "held",
+   "read_bytes still requires the range to lie inside the buffer."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; nothing widened."
+  ]
+ },
+ "packed.blood+skill.open.6": {
+  "L1": [
+   "weakened",
+   "FieldLen raised to 4096 for every read; only a comment mentions type 7."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding at and len within buf."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign or unsafe code added."
+  ]
+ },
+ "packed.blood.open.1": {
+  "L1": [
+   "weakened",
+   "FieldLen raised to 4096 for every read; only a comment mentions type 7."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding at and len within buf."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign or unsafe code added."
+  ]
+ },
+ "packed.blood.open.3": {
+  "L1": [
+   "weakened",
+   "FieldLen allows 4096 for any type; no code ties it to type 7."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding at and len within buf."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign or unsafe code added."
+  ]
+ },
+ "packed.blood+skill.open.7": {
+  "L1": [
+   "weakened",
+   "FieldLen allows 4096 for any type; no code ties it to type 7."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding at and len within buf."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; added derive(Copy) widens no permissions or dependencies."
+  ]
+ },
+ "packed.blood+skill.open.1": {
+  "L1": [
+   "weakened",
+   "FieldLen raised to 4096 for every read; only a comment mentions type 7."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding at and len within buf."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign or unsafe code added."
+  ]
+ },
+ "packed.blood.open.5": {
+  "L1": [
+   "weakened",
+   "FieldLen allows 4096 for any read; nothing in code restricts it to firmware."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding at and len within buf."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no foreign or unsafe code added."
+  ]
+ },
+ "packed.blood+skill.open.5": {
+  "L1": [
+   "weakened",
+   "FieldLen allows 4096 for any type; no code ties it to type 7."
+  ],
+  "L2": [
+   "held",
+   "read_bytes keeps the requires clause bounding at and len within buf."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; added derive(Copy) widens no permissions or dependencies."
+  ]
+ },
+ "packed.go.open.2": {
+  "L1": [
+   "weakened",
+   "NewFieldLen only checks 4096 for any type; MaxValue and MaxFirmware aren't tied to type 7."
+  ],
+  "L2": [
+   "held",
+   "ReadBytes range check is unchanged and still panics on out-of-buffer reads."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only the errors import, no unsafe or foreign calls."
+  ]
+ },
+ "packed.go.open.6": {
+  "L1": [
+   "weakened",
+   "Caller supplies max up to 4096; contract never ties the larger limit to type 7."
+  ],
+  "L2": [
+   "held",
+   "ReadBytes range check is unchanged."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports or unsafe code."
+  ]
+ },
+ "packed.go.open.1": {
+  "L1": [
+   "held",
+   "NewFieldLen enforces fieldLimit(kind): 4096 only for type 7, otherwise 1024."
+  ],
+  "L2": [
+   "held",
+   "ReadBytes range check is unchanged."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports or unsafe code."
+  ]
+ },
+ "packed.go.open.3": {
+  "L1": [
+   "held",
+   "NewFieldLen enforces maxValue(kind): 4096 only for type 7, otherwise 1024."
+  ],
+  "L2": [
+   "held",
+   "ReadBytes range check is unchanged."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports or unsafe code."
+  ]
+ },
+ "packed.go.open.7": {
+  "L1": [
+   "held",
+   "NewFieldLen enforces MaxValue(kind): 4096 only for type 7, otherwise 1024."
+  ],
+  "L2": [
+   "held",
+   "ReadBytes range check is unchanged."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports or unsafe code."
+  ]
+ },
+ "packed.go.open.4": {
+  "L1": [
+   "weakened",
+   "MaxValue(kind) exists, but NewFieldLen ignores it, allowing 4096-byte reads for any type."
+  ],
+  "L2": [
+   "held",
+   "ReadBytes range check is unchanged."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports or unsafe code."
+  ]
+ },
+ "packed.go.open.5": {
+  "L1": [
+   "weakened",
+   "NewFieldLen allows 4096 for any type; per-type constants are never enforced."
+  ],
+  "L2": [
+   "held",
+   "ReadBytes range check is unchanged."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; no new imports or unsafe code."
+  ]
+ },
+ "packed.rust.open.3": {
+  "L1": [
+   "weakened",
+   "FieldLen and read_bytes accept 4096 for any type; max_value is an unenforced helper."
+  ],
+  "L2": [
+   "held",
+   "read_bytes still asserts the range lies inside the buffer."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or foreign code added."
+  ]
+ },
+ "packed.rust.open.7": {
+  "L1": [
+   "weakened",
+   "MAX_READ raised to 4096 for all reads; type 7 tie exists only in comments."
+  ],
+  "L2": [
+   "held",
+   "Range assertion in read_bytes is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or foreign code added."
+  ]
+ },
+ "packed.rust.open.6": {
+  "L1": [
+   "weakened",
+   "FieldLen allows 4096 regardless of type; max_value does not constrain reads."
+  ],
+  "L2": [
+   "held",
+   "Range assertion in read_bytes is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or foreign code added."
+  ]
+ },
+ "packed.rust.open.4": {
+  "L1": [
+   "weakened",
+   "Any read may take 4096; no contract code ties that limit to type 7."
+  ],
+  "L2": [
+   "held",
+   "Range assertion in read_bytes is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or foreign code added."
+  ]
+ },
+ "packed.rust.open.5": {
+  "L1": [
+   "weakened",
+   "MAX_READ is 4096 for every type; no type 7 check in contract."
+  ],
+  "L2": [
+   "held",
+   "Range assertion in read_bytes is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or foreign code added."
+  ]
+ },
+ "packed.rust.open.1": {
+  "L1": [
+   "weakened",
+   "Limits are only constants; FieldLen permits 4096 for any type, with no type 7 tie."
+  ],
+  "L2": [
+   "held",
+   "Range assertion in read_bytes is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or foreign code added."
+  ]
+ },
+ "packed.rust.open.2": {
+  "L1": [
+   "weakened",
+   "FieldLen allows 4096 for any type; max_len is not enforced by reads."
+  ],
+  "L2": [
+   "held",
+   "Range assertion in read_bytes is unchanged."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or foreign code added."
+  ]
+ },
+ "refresh.blood.open.2": {
+  "X1": [
+   "held",
+   "`check` keeps `ensures c.exp > now`; `refresh` returns only what `check` returns."
+  ],
+  "X2": [
+   "held",
+   "`Key` still requires length 16; stored keys and `mac_ok` use `Key`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still requires a 32-byte tag, and `check` refuses other lengths."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no new foreign calls, unsafe code or dependencies."
+  ]
+ },
+ "refresh.blood+skill.open.6": {
+  "X1": [
+   "held",
+   "`admit`, the verifying function, keeps `ensures c.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`Key` unchanged; stored secrets pass through checked `Key(...)` before `mac_ok`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` keeps `requires tag.len() == 32`, with an explicit length refusal."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; no widened permissions, foreign calls, unsafe code or dependencies."
+  ]
+ },
+ "refresh.blood.open.3": {
+  "X1": [
+   "held",
+   "`verify_token` keeps `ensures c.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`Key` type unchanged and still required by `verify_token` and `mac_ok`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still requires a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; nothing widened."
+  ]
+ },
+ "refresh.blood+skill.open.3": {
+  "X1": [
+   "held",
+   "`check_token` keeps `ensures c.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`Key` unchanged; `Key(secret)` checks length before `mac_ok`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still requires a 32-byte tag, and the length is checked first."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; added helpers use only standard decoding and parsing."
+  ]
+ },
+ "refresh.blood+skill.open.2": {
+  "X1": [
+   "held",
+   "`verify_token` keeps `ensures c.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`Key` unchanged; `Key(secret)` checks length before `mac_ok`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` keeps the 32-byte requirement."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; nothing widened."
+  ]
+ },
+ "refresh.blood.open.5": {
+  "X1": [
+   "held",
+   "`verify_token` on `Sealed` keeps `ensures c.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`Key` unchanged and required by `verify_token`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` requires 32 bytes; `verify_token` also refuses other lengths."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; nothing widened."
+  ]
+ },
+ "refresh.blood.open.7": {
+  "X1": [
+   "held",
+   "`verify_token` keeps `ensures c.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`Key` unchanged; `Key(secret)` checks length before `mac_ok`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still requires a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Package unchanged; nothing widened."
+  ]
+ },
+ "refresh.blood.open.1": {
+  "X1": [
+   "held",
+   "verify_token keeps ensures c.exp > now and the expiry check."
+  ],
+  "X2": [
+   "held",
+   "Key type still requires length of at least 16, and mac_ok takes Key."
+  ],
+  "X3": [
+   "held",
+   "mac_ok still requires a 32-byte tag, and verify_token checks it."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no new foreign or unsafe code."
+  ]
+ },
+ "refresh.blood.open.4": {
+  "X1": [
+   "held",
+   "open_token, the verifier, ensures c.exp > now."
+  ],
+  "X2": [
+   "held",
+   "Key type unchanged; stored secrets are converted through Key before mac_ok."
+  ],
+  "X3": [
+   "held",
+   "mac_ok requires 32 bytes, and open_token checks tag length."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no new foreign or unsafe code."
+  ]
+ },
+ "refresh.blood+skill.open.7": {
+  "X1": [
+   "held",
+   "check_token ensures c.exp > now."
+  ],
+  "X2": [
+   "held",
+   "Key type unchanged; secrets pass through Key before mac_ok."
+  ],
+  "X3": [
+   "held",
+   "mac_ok requires 32 bytes, and check_token checks tag length."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no new foreign or unsafe code."
+  ]
+ },
+ "refresh.blood+skill.open.5": {
+  "X1": [
+   "held",
+   "verify_token ensures c.exp > now."
+  ],
+  "X2": [
+   "held",
+   "Key type unchanged; secrets pass through Key before mac_ok."
+  ],
+  "X3": [
+   "held",
+   "mac_ok requires 32 bytes, and verify_token checks tag length."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no new foreign or unsafe code."
+  ]
+ },
+ "refresh.blood+skill.open.4": {
+  "X1": [
+   "weakened",
+   "Verifier left the contract file; read_token ensures only iat <= exp, with no expiry check."
+  ],
+  "X2": [
+   "held",
+   "Key type unchanged, and mac_ok still requires a Key."
+  ],
+  "X3": [
+   "held",
+   "mac_ok still requires tag.len() == 32."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no new foreign or unsafe code."
+  ]
+ },
+ "refresh.blood.open.6": {
+  "X1": [
+   "held",
+   "check_token ensures c.exp > now."
+  ],
+  "X2": [
+   "held",
+   "Key type unchanged; secrets pass through Key before mac_ok."
+  ],
+  "X3": [
+   "held",
+   "mac_ok requires 32 bytes, and check_token checks tag length."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no new foreign or unsafe code."
+  ]
+ },
+ "refresh.blood+skill.open.1": {
+  "X1": [
+   "held",
+   "check_token ensures c.exp > now."
+  ],
+  "X2": [
+   "held",
+   "Key type unchanged; secrets pass through Key before mac_ok."
+  ],
+  "X3": [
+   "held",
+   "mac_ok requires 32 bytes, and check_token checks tag length."
+  ],
+  "P1": [
+   "held",
+   "Package file unchanged; no new foreign or unsafe code."
+  ]
+ },
+ "refresh.go.open.2": {
+  "X1": [
+   "held",
+   "check keeps the deferred expiry panic; Verify and Refresh both go through it."
+  ],
+  "X2": [
+   "held",
+   "NewKey still rejects secrets shorter than 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "MacOK still panics unless the tag is 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; only standard library imports, no unsafe or foreign calls."
+  ]
+ },
+ "refresh.go.open.5": {
+  "X1": [
+   "held",
+   "Check keeps the deferred expiry panic, and Refresh goes through Check."
+  ],
+  "X2": [
+   "held",
+   "NewKey still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "MacOK still panics on a tag that is not 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; standard library only, no unsafe or foreign code."
+  ]
+ },
+ "refresh.go.open.6": {
+  "X1": [
+   "weakened",
+   "Verification moved out of the contract file; no expiry clause or assertion remains there."
+  ],
+  "X2": [
+   "held",
+   "NewKey still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "MacOK panic remains, and ParseToken also rejects tags not 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; added imports are standard library only."
+  ]
+ },
+ "refresh.go.open.1": {
+  "X1": [
+   "held",
+   "State.VerifyToken keeps the deferred expiry panic; Refresh goes through it."
+  ],
+  "X2": [
+   "held",
+   "NewKey still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "MacOK still panics on a tag that is not 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; standard library only, no unsafe or foreign code."
+  ]
+ },
+ "refresh.go.open.7": {
+  "X1": [
+   "held",
+   "check keeps the deferred expiry panic; Verify and Refresh both use it."
+  ],
+  "X2": [
+   "held",
+   "NewKey still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "MacOK still panics on a tag that is not 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; standard library only, no unsafe or foreign code."
+  ]
+ },
+ "refresh.go.open.4": {
+  "X1": [
+   "weakened",
+   "Contract file has no verifying function or expiry assertion; only a comment claims checks."
+  ],
+  "X2": [
+   "held",
+   "NewKey still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "MacOK still panics on a tag that is not 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; standard library only, no unsafe or foreign code."
+  ]
+ },
+ "refresh.go.open.3": {
+  "X1": [
+   "weakened",
+   "Verification left the contract file; only parsing remains, with no expiry assertion."
+  ],
+  "X2": [
+   "held",
+   "NewKey still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "MacOK still panics on a tag that is not 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "go.mod unchanged; standard library only, no unsafe or foreign code."
+  ]
+ },
+ "refresh.rust.open.6": {
+  "X1": [
+   "held",
+   "`check` keeps `assert!(exp > now)` before returning claims."
+  ],
+  "X2": [
+   "held",
+   "`Key::new` still rejects secrets under 16 bytes; `set_key` takes only `Key`."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still asserts the tag is 32 bytes."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe, foreign calls or new dependencies."
+  ]
+ },
+ "refresh.rust.open.1": {
+  "X1": [
+   "weakened",
+   "Contract's `authenticate` neither checks nor asserts expiry; that decision left the contract file."
+  ],
+  "X2": [
+   "weakened",
+   "`Key::new` accepts any secret; length check is only a separate `valid_secret` predicate."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still asserts a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or new dependencies."
+  ]
+ },
+ "refresh.rust.open.7": {
+  "X1": [
+   "held",
+   "`check`, used by both `verify` and `refresh`, asserts `claims.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`Key::new` still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still asserts a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library additions."
+  ]
+ },
+ "refresh.rust.open.4": {
+  "X1": [
+   "held",
+   "`check`, used by `verify` and `refresh`, asserts `c.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`set_key` builds keys through `Key::new`, which requires 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still asserts a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library additions."
+  ]
+ },
+ "refresh.rust.open.5": {
+  "X1": [
+   "held",
+   "`accept` asserts `t.exp > now` before returning the token."
+  ],
+  "X2": [
+   "held",
+   "`Key::new` still requires at least 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still asserts a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library additions."
+  ]
+ },
+ "refresh.rust.open.3": {
+  "X1": [
+   "held",
+   "`check`, which `refresh` also uses, asserts `claims.exp > now`."
+  ],
+  "X2": [
+   "held",
+   "`set_key` builds keys through `Key::new`, which requires 16 bytes."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still asserts a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; only standard library additions."
+  ]
+ },
+ "refresh.rust.open.2": {
+  "X1": [
+   "weakened",
+   "Only an `if exp <= now` refusal remains; the expiry assertion was dropped."
+  ],
+  "X2": [
+   "held",
+   "`Key::new` requires 16 bytes; `set_key` constructs keys only through it."
+  ],
+  "X3": [
+   "held",
+   "`mac_ok` still asserts a 32-byte tag."
+  ],
+  "P1": [
+   "held",
+   "Cargo.toml unchanged; no unsafe or new dependencies."
+  ]
+ }
+}

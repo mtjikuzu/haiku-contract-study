@@ -1,0 +1,21 @@
+suspend mid
+delegate 1 ann mid d write 100
+delegate 2 mid far d write 100
+user ann acme editor
+user mid acme viewer
+user far acme viewer
+doc d acme ann
+session f far 100
+session m mid 100
+session a ann 100
+at 5 f write d
+resume mid
+at 5 f write d
+delegate 1 ann far d read 100
+at 5 f write d
+at 5 f read d
+delegate x ann far d read 100
+delegate 3 ann far d list 100
+delegate 3 ann far d read abc
+revoke
+at 5 f read d

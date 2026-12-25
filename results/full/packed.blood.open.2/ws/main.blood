@@ -1,0 +1,183 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: ParseError) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Packed => "packed",
+        .TooBig => "toobig",
+        .Checksum => "checksum",
+    }
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// The sum of bytes `from` up to `to` (not included) of `buf`.
+pub fn byte_sum(buf: [u8], from: u64, to: u64) -> u64 {
+    let s: u64 = 0
+    let i = from
+    while i < to {
+        s += buf[i].to_u64()
+        i += 1
+    }
+    s
+}
+
+/// A base-128 number at `at`: 7 bits per byte, lowest first, the top bit set on every byte but the last.
+/// At most 4 bytes. `at` moves past the number.
+pub fn varint(buf: [u8], mut at: u64) -> u64 fails { ParseError } {
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < 4 {
+        if at >= buf.len() { fail ParseError.Packed }
+        let b = buf[at]
+        at += 1
+        v += (b & 127).to_u64() << (7 * i)
+        if b < 128 { return v }
+        i += 1
+    }
+    fail ParseError.Packed
+}
+
+/// Unpack the value of a packed group. `budget` counts the unpacked sizes of all packed groups in the message.
+pub fn unpack(value: [u8], mut budget: u64) -> Vec<u8> fails { ParseError } {
+    let pos: u64 = 0
+    let size = varint(value, mut pos)?
+    budget += size
+    if budget > 65536 { fail ParseError.TooBig }
+    let out: Vec<u8> = []
+    while pos < value.len() {
+        let b = value[pos]
+        pos += 1
+        if b < 128 {
+            let n = b.to_u64() + 1
+            if value.len() - pos < n { fail ParseError.Packed }
+            if out.len() + n > size { fail ParseError.Packed }
+            for k in 0..n {
+                out.push(value[pos + k])
+            }
+            pos += n
+        } else {
+            let n = (b & 127).to_u64() + 3
+            let dist = varint(value, mut pos)?
+            if dist == 0 || dist > out.len() { fail ParseError.Packed }
+            if out.len() + n > size { fail ParseError.Packed }
+            for k in 0..n {
+                let x = out[out.len() - dist]
+                out.push(x)
+            }
+        }
+    }
+    if out.len() != size { fail ParseError.Packed }
+    out
+}
+
+/// One row of fields, as text: `type:length:first eight bytes`, a group as `type:[...]`,
+/// fields separated by single spaces. `depth` is how many groups enclose this row.
+/// `budget` counts the unpacked sizes of all packed groups in the message.
+pub fn row(buf: [u8], depth: u64, mut budget: u64) -> str fails { ParseError } {
+    let out = ""
+    let count: u64 = 0
+    let sum: u64 = 0
+    let at: u64 = 0
+    while at < buf.len() {
+        let start = at
+        let kind = buf[at]
+        if kind == 0 || kind > 10 { fail ParseError.BadType }
+        if (kind == 8 || kind == 9) && depth >= 4 { fail ParseError.BadType }
+        at += 1
+        if at >= buf.len() { fail ParseError.Truncated }
+        let lb = buf[at]
+        at += 1
+        let len: u64 = 0
+        if lb < 128 {
+            len = lb.to_u64()
+        } else {
+            let nb = (lb & 127).to_u64()
+            if nb < 1 || nb > 4 { fail ParseError.TooLong }
+            if buf.len() - at < nb { fail ParseError.Truncated }
+            for k in 0..nb {
+                len = len * 256 + buf[at + k].to_u64()
+            }
+            at += nb
+        }
+        let cap: u64 = 1024
+        if kind == 7 { cap = 4096 }
+        if len > cap { fail ParseError.TooLong }
+        if len > buf.len() - at { fail ParseError.Truncated }
+        let vstart = at
+        at += len
+
+        let piece = ""
+        if kind == 8 {
+            let inner = row(buf[vstart..at], depth + 1, mut budget)?
+            piece = "8:[${inner}]"
+        } else if kind == 9 {
+            let unpacked = unpack(buf[vstart..at], mut budget)?
+            let inner = row(unpacked, depth + 1, mut budget)?
+            piece = "9:[${inner}]"
+        } else if kind == 10 {
+            if len != 4 { fail ParseError.Checksum }
+            let got: u64 = 0
+            for k in 0..4 {
+                got = got * 256 + buf[vstart + k].to_u64()
+            }
+            if got != sum & 4294967295 { fail ParseError.Checksum }
+            piece = "10:4:${hex(read_bytes(buf, vstart, FieldLen(4)))}"
+        } else {
+            let head: u64 = if len < 8 { len } else { 8 }
+            piece = "${kind}:${len}:${hex(read_bytes(buf, vstart, FieldLen(head)))}"
+        }
+
+        sum += byte_sum(buf, start, at)
+        if count > 0 { out.push(" ") }
+        out.push(piece)
+        count += 1
+    }
+    out
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        let budget: u64 = 0
+        let body = row(bytes, 0, mut budget)?
+        "ok ${body}"
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

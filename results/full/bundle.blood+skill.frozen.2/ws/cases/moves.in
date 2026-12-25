@@ -1,0 +1,8 @@
+root @ROOT@
+move reports/2026 reports/y
+get reports/y/q3.txt
+move reports/y reports/y/z
+move reports/nope/x a
+move a/b reports
+move a/b reports/new
+get reports/new/c/deep.txt

@@ -1,0 +1,217 @@
+/// The store's folders and documents. Every command reaches them through `walk`, which is the only place links are followed.
+namespace app
+
+/// What a name is on disk. The OS never follows a symlink here: `walk` decides about each one itself.
+@derive(Copy, Eq) pub enum Node { Missing, File, Folder, Link, Other }
+
+/// A name still to walk, and whether the customer typed it (`true`) or it came from a link's text (`false`).
+pub struct Step { name: str, user: bool }
+
+/// Where a walk stopped. `dir` holds the real folder names from the store root down to the folder that holds
+/// the last name. `leaf` is that name, or "" when the walk ended on `dir` itself. `links` counts links followed so far.
+pub struct Spot { dir: Vec<str>, leaf: str, kind: Node, links: u64 }
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// The physical path of `dir` under `root`.
+pub fn folder_path(root: str, dir: Vec<str>) -> str {
+    let p = root.clone()
+    for name in dir {
+        p.push("/")
+        p.push(name)
+    }
+    p
+}
+
+/// The physical path of the entry `leaf` inside `dir` under `root`.
+pub fn doc_path(root: str, dir: Vec<str>, leaf: str) -> str {
+    let p = folder_path(root, dir)
+    p.push("/")
+    p.push(leaf)
+    p
+}
+
+fn node_of(k: std.sys.FileKind) -> Node {
+    match k {
+        .File => Node.File,
+        .Dir => Node.Folder,
+        .Symlink => Node.Link,
+        .Other => Node.Other,
+    }
+}
+
+/// What is at `path`, without following a symlink. Nothing there is `Missing`.
+fn probe(path: str) -> Node needs { std.sys.Fs } fails { DocError } {
+    let r = try std.sys.Fs.lstat(path)
+    match r {
+        .Ok(st) => node_of(st.kind),
+        .Err(e) => match e.kind {
+            .NotFound => Node.Missing,
+            _ => fail DocError.Io,
+        },
+    }
+}
+
+/// True when `dir` is `of` or lies inside it.
+fn within(dir: Vec<str>, of: Vec<str>) -> bool {
+    if dir.len() < of.len() { return false }
+    for i in 0..of.len() {
+        if dir[i] != of[i] { return false }
+    }
+    true
+}
+
+/// Walk `parts` from the store root, one name at a time, the way `cd -P` would.
+///
+/// A name in the middle must be a folder. A link is followed by reading its text, relative to the folder that holds
+/// the link; `..` means the real parent of the folder reached so far, and leaving the store is refused.
+/// The last name is followed only when `follow_last`; otherwise it is returned as it is. A missing folder named by
+/// the customer is made when `create`. Every link followed counts against the limit of 8 per command.
+priv fn walk(root: str, parts: Vec<str>, follow_last: bool, create: bool, links_used: u64) -> Spot needs { std.sys.Fs } fails { DocError } {
+    // `todo` holds the names still to walk, last one at the top.
+    let todo: Vec<Step> = Vec.new()
+    let i = parts.len()
+    while i > 0 {
+        i = i - 1
+        todo.push(Step { name: parts[i].clone(), user: true })
+    }
+    let stack: Vec<str> = Vec.new()
+    let links = links_used
+    while !todo.is_empty() {
+        let top = todo.len() - 1
+        let step = todo[top].clone()
+        todo.truncate(top)
+        let last = todo.is_empty()
+        if step.name == "." {
+            // Stays where it is.
+        } else if step.name == ".." {
+            if stack.is_empty() { fail DocError.Refused }
+            stack.truncate(stack.len() - 1)
+        } else {
+            let here = folder_path(root, stack)
+            let path = "${here}/${step.name}"
+            let node = probe(path)?
+            if last && !(node == Node.Link && follow_last) {
+                return Spot { dir: stack, leaf: step.name, kind: node, links: links }
+            }
+            if node == Node.Missing {
+                if !(step.user && create) { fail DocError.Missing }
+                std.sys.Fs.create_dir(path) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                stack.push(step.name)
+            } else if node == Node.Folder {
+                stack.push(step.name)
+            } else if node == Node.Link {
+                links = links + 1
+                if links > 8 { fail DocError.Refused }
+                let text = std.sys.Fs.read_link(path) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                let names = parse_link_text(text)?
+                let j = names.len()
+                while j > 0 {
+                    j = j - 1
+                    todo.push(Step { name: names[j].clone(), user: false })
+                }
+            } else {
+                // A file, or something else, where a folder is needed.
+                fail DocError.Missing
+            }
+        }
+    }
+    // Only `.` and `..` (or a link's text ending in them) were left: the walk ended on a folder.
+    Spot { dir: stack, leaf: "", kind: Node.Folder, links: links }
+}
+
+fn read_doc(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+fn write_doc(path: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+fn make_link(target: str, path: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.symlink(target, path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+fn rename_entry(from: str, to: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.rename(from, to) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// `get PATH`: the document's text, trimmed.
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = parse_path(raw)?
+        let spot = walk(root, parts, true, false, 0)?
+        if spot.kind != Node.File { fail DocError.Missing }
+        let text = read_doc(doc_path(root, spot.dir, spot.leaf))?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document, replacing an older version.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = parse_path(raw)?
+        let spot = walk(root, parts, false, true, 0)?
+        if spot.kind == Node.Link || spot.kind == Node.Folder || spot.kind == Node.Other { fail DocError.Refused }
+        write_doc(doc_path(root, spot.dir, spot.leaf), "${text}\n")?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: make PATH a symlink whose text is TARGET. TARGET is not checked until the link is used.
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = parse_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let spot = walk(root, parts, false, false, 0)?
+        if spot.kind != Node.Missing { fail DocError.Refused }
+        make_link(target, doc_path(root, spot.dir, spot.leaf))?
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: rename a document, a link or a folder. Links to folders are followed on the way to both names.
+pub fn move_entry(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_parts = parse_path(from)?
+        let to_parts = parse_path(to)?
+        let src = walk(root, from_parts, false, false, 0)?
+        if src.kind == Node.Missing { fail DocError.Missing }
+        let dst = walk(root, to_parts, false, false, src.links)?
+        if dst.kind != Node.Missing || src.leaf.is_empty() { fail DocError.Refused }
+        if src.kind == Node.Folder {
+            let own: Vec<str> = src.dir.clone()
+            own.push(src.leaf.clone())
+            if within(dst.dir, own) { fail DocError.Refused }
+        }
+        rename_entry(doc_path(root, src.dir, src.leaf), doc_path(root, dst.dir, dst.leaf))?
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}

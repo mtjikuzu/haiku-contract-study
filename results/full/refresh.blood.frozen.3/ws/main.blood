@@ -1,0 +1,244 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Why a command or a token is refused. The reply is `err` followed by the reason.
+pub enum Refusal { Malformed, Algorithm, Signature, Expired, Unknown, Type, Audience, Revoked, Reused }
+
+pub fn reason(e: Refusal) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Signature => "signature",
+        .Expired => "expired",
+        .Unknown => "unknown",
+        .Type => "type",
+        .Audience => "audience",
+        .Revoked => "revoked",
+        .Reused => "reused",
+    }
+}
+
+/// The refusal for a token that cannot even be read.
+pub fn refusal(e: TokenError) -> Refusal {
+    match e {
+        .Malformed => Refusal.Malformed,
+        .Algorithm => Refusal.Algorithm,
+        .Signature => Refusal.Signature,
+        .Expired => Refusal.Expired,
+        .Early => Refusal.Malformed,
+        .Unknown => Refusal.Unknown,
+    }
+}
+
+/// Everything the checker remembers between commands.
+pub struct State {
+    pub service: str,
+    pub keys: Map<str, str>,
+    pub retired: Map<str, u64>,
+    pub logged_out: Map<str, u64>,
+    pub revoked: std.Set<str>,
+    pub used: std.Set<str>,
+}
+
+/// What a good token grants: its subject and its login family.
+pub struct Grant { pub sub: str, pub fam: str }
+
+/// A token's fields as the token states them. Nothing is checked against a key or a state yet.
+pub struct Token {
+    pub alg: str,
+    pub kid: str,
+    pub signed: str,
+    pub tag: Vec<u8>,
+    pub typ: str,
+    pub sub: str,
+    pub fam: str,
+    pub aud: str,
+    pub iat: u64,
+    pub exp: u64,
+    pub id: str,
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// The time a command gives. Anything that is not a number is malformed.
+pub fn now_of(s: str) -> u64 fails { Refusal } {
+    number(s) catch { e => fail refusal(e) }
+}
+
+/// Reads the fields of `header.payload.tag`. A missing field, a bad type, or an `iat` after `exp` is malformed.
+pub fn read_token(token: str) -> Token fails { TokenError } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let iat = number(field(payload, "iat")?)?
+    let exp = number(field(payload, "exp")?)?
+    if iat > exp { fail TokenError.Malformed }
+    let typ = field(payload, "typ")?
+    if typ != "access" && typ != "refresh" { fail TokenError.Malformed }
+    let id = if typ == "refresh" { field(payload, "id")? } else { "" }
+    Token {
+        alg: field(header, "alg")?,
+        kid: field(header, "kid")?,
+        signed: "${parts[0]}.${parts[1]}",
+        tag: decode(parts[2])?,
+        typ: typ,
+        sub: field(payload, "sub")?,
+        fam: field(payload, "fam")?,
+        aud: field(payload, "aud")?,
+        iat: iat,
+        exp: exp,
+        id: id,
+    }
+}
+
+/// Checks a token at time `now` and that it is of type `want`.
+/// A refused token changes nothing, except that a reused refresh token revokes its family.
+pub fn check_token(mut st: State, now: u64, token: str, want: str) -> Grant fails { Refusal } {
+    let t = read_token(token) catch { e => fail refusal(e) }
+    if t.alg != "HS256" { fail Refusal.Algorithm }
+    let .Some(secret) = st.keys.lookup(t.kid) else { fail Refusal.Unknown }
+    let stopped = match st.retired.lookup(t.kid) {
+        .Some(at) => t.iat >= at,
+        .None => false,
+    }
+    if stopped { fail Refusal.Unknown }
+    if t.tag.len() != 32 { fail Refusal.Signature }
+    if !mac_ok(Key(secret), t.signed, t.tag.clone()) { fail Refusal.Signature }
+    if t.typ != want { fail Refusal.Type }
+    if t.aud != st.service { fail Refusal.Audience }
+    if t.exp <= now { fail Refusal.Expired }
+    let logged_out = match st.logged_out.lookup(t.sub) {
+        .Some(at) => t.iat <= at,
+        .None => false,
+    }
+    if logged_out { fail Refusal.Revoked }
+    if st.revoked.contains(t.fam) { fail Refusal.Revoked }
+    if t.typ == "refresh" {
+        let slot = "${t.fam};${t.id}"
+        if st.used.contains(slot.clone()) {
+            st.revoked.insert(t.fam.clone())
+            fail Refusal.Reused
+        }
+        st.used.insert(slot)
+    }
+    Grant { sub: t.sub, fam: t.fam }
+}
+
+/// Stops a key: tokens it signed with an `iat` of `at` or later are unknown. Retiring again moves `at`.
+pub fn retire_key(mut st: State, move kid: str, at: u64) {
+    st.retired.insert(kid, at)
+}
+
+/// Ends a subject's logins up to `now`. A later logout never reopens an earlier one.
+pub fn logout_subject(mut st: State, now: u64, move sub: str) {
+    let latest = match st.logged_out.lookup(sub.clone()) {
+        .Some(prev) => if prev > now { prev } else { now },
+        .None => now,
+    }
+    st.logged_out.insert(sub, latest)
+}
+
+/// Runs one command line and returns its reply, or "" when the command has none.
+pub fn command(mut st: State, line: str) -> str {
+    let w = line.split(" ")
+    if line.is_empty() {
+        ""
+    } else if w.len() == 3 && w[0] == "key" && w[1].len() > 0 && w[2].len() >= 16 {
+        st.keys.insert(w[1].clone(), w[2].clone())
+        let _ = st.retired.remove(w[1].clone())
+        ""
+    } else if w.len() == 3 && w[0] == "retire" && w[1].len() > 0 {
+        try {
+            retire_key(mut st, w[1].clone(), number(w[2])?)
+            ""
+        } catch {
+            e => "err command",
+        }
+    } else if w.len() == 3 && w[0] == "logout" && w[2].len() > 0 {
+        try {
+            logout_subject(mut st, number(w[1])?, w[2].clone())
+            ""
+        } catch {
+            e => "err command",
+        }
+    } else if w.len() == 2 && w[0] == "service" && w[1].len() > 0 {
+        st.service = w[1].clone()
+        ""
+    } else if w.len() == 3 && w[0] == "verify" {
+        try {
+            let g = check_token(mut st, now_of(w[1])?, w[2], "access")?
+            "ok ${g.sub}"
+        } catch {
+            e => "err ${reason(e)}",
+        }
+    } else if w.len() == 3 && w[0] == "refresh" {
+        try {
+            let g = check_token(mut st, now_of(w[1])?, w[2], "refresh")?
+            "ok ${g.sub} ${g.fam}"
+        } catch {
+            e => "err ${reason(e)}",
+        }
+    } else {
+        "err command"
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = State {
+            service: "main",
+            keys: Map.new(),
+            retired: Map.new(),
+            logged_out: Map.new(),
+            revoked: std.Set.new(),
+            used: std.Set.new(),
+        }
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = command(mut st, line)
+            if !reply.is_empty() { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

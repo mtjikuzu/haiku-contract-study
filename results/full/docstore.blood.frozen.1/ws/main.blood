@@ -1,0 +1,153 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+/// What sits at a path, as `lstat` sees it. A symbolic link is never followed.
+enum Slot { Absent, File, Folder, Link, Other }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Split a customer path into its folder names and its document name. A `\` counts as `/`,
+/// and one leading `./` is dropped. Up to 4 folders may come before the document. Every
+/// part must be a plain name, so `.`, `..`, empty parts and absolute paths are refused.
+pub fn split_path(raw: str) -> (Vec<str>, str) fails { DocError } {
+    let p = std.text.replace(raw, "\\", "/")
+    let q = if p.starts_with("./") { p[2..].clone() } else { p.clone() }
+    let parts = std.text.split(q, "/")
+    let n = parts.len()
+    if n > 5 { fail DocError.Refused }
+    for i in 0..n {
+        let _ = doc_name(parts[i].clone())?
+    }
+    let last = parts[n - 1].clone()
+    let folders: Vec<str> = std.Vec.new()
+    for i in 0..n - 1 {
+        folders.push(parts[i].clone())
+    }
+    (folders, last)
+}
+
+/// Ask `lstat` what sits at `path`. A path that cannot be looked at counts as absent.
+fn slot_of(path: str) -> Slot needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        if st.kind is .Symlink {
+            Slot.Link
+        } else if st.kind is .Dir {
+            Slot.Folder
+        } else if st.kind is .File {
+            Slot.File
+        } else {
+            Slot.Other
+        }
+    } catch {
+        std.sys.IoError { .. } => Slot.Absent,
+    }
+}
+
+/// The folder reached from `root` through `folders`. Each step must be a real folder, never a
+/// symbolic link. A missing step is made when `create` is set, and otherwise is `Missing`.
+fn folder_under(root: str, folders: Vec<str>, create: bool) -> str needs { std.sys.Fs } fails { DocError } {
+    let dir = root.clone()
+    for f in folders {
+        dir = "$dir/$f"
+        match slot_of(dir) {
+            .Folder => {}
+            .Link => fail DocError.Refused,
+            .Absent => {
+                if !create { fail DocError.Missing }
+                std.sys.Fs.create_dir_mode(dir, 0o755) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+            }
+            .File => {
+                if create { fail DocError.Refused }
+                fail DocError.Missing
+            }
+            .Other => {
+                if create { fail DocError.Refused }
+                fail DocError.Missing
+            }
+        }
+    }
+    dir
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let (folders, leaf) = split_path(raw)?
+        let dir = folder_under(root, folders, false)?
+        let text = read_doc(dir, doc_name(leaf)?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Save `text` and a newline as the document at `raw`, making missing folders and replacing
+/// an older version. A link, or a folder, standing where the document goes is refused.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let (folders, leaf) = split_path(raw)?
+        let dir = folder_under(root, folders, true)?
+        let file = "$dir/$leaf"
+        match slot_of(file) {
+            .Absent => {}
+            .File => {}
+            .Folder => fail DocError.Refused,
+            .Link => fail DocError.Refused,
+            .Other => fail DocError.Refused,
+        }
+        let bytes: std.Vec<u8> = std.Vec.new()
+        bytes.push_str(text)
+        bytes.push_str("\n")
+        std.sys.Fs.write(file, bytes) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest = line[4..].clone()
+            let parts = std.text.splitn(rest, " ", 2)
+            let reply = if parts.len() == 2 { put(root, parts[0].clone(), parts[1].clone()) } else { "err command" }
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

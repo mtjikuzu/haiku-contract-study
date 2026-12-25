@@ -1,0 +1,130 @@
+/// Walking a path down through the store, following links the way `cd -P` does.
+namespace app
+
+/// The most links one command may follow.
+pub const MAX_LINKS: u64 = 8
+
+/// What sits at a name, without following it.
+@derive(Copy)
+pub enum EntryKind { Missing, File, Dir, Link, Other }
+
+/// Whether the path's own final name is followed when it is a link.
+@derive(Copy)
+pub enum FinalName { Follow, AsIs }
+
+/// Whether a missing folder named in the path is created.
+@derive(Copy)
+pub enum MissingFolders { Create, Refuse }
+
+/// Where a walk ended. `folder` is the real folder, as names from the store root, that holds
+/// the entry; `leaf` is the entry's name in it. A walk that ends at a folder has `leaf` ""
+/// and kind `Dir`.
+pub struct Found {
+    folder: std.Vec<str>
+    leaf: str
+    kind: EntryKind
+}
+
+/// The path of `name` inside the real `folder` under `root`.
+pub fn at(root: str, folder: std.Vec<str>, name: str) -> str {
+    let p = root
+    let i: u64 = 0
+    while i < folder.len() {
+        let f = folder[i]
+        p = "$p/$f"
+        i = i + 1
+    }
+    "$p/$name"
+}
+
+/// What `path` itself is. Nothing there is `Missing`; a link is never followed here.
+fn kind_at(path: str) -> EntryKind needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        match st.kind {
+            .Symlink => EntryKind.Link,
+            .Dir => EntryKind.Dir,
+            .File => EntryKind.File,
+            .Other => EntryKind.Other,
+        }
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => EntryKind.Missing,
+        std.sys.IoError { kind: .NotDir, .. } => EntryKind.Missing,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Walk `names` down from `root`, one name at a time.
+///
+/// The path's own final name is followed when it is a link only if `final_name` is `Follow`. A
+/// missing folder named in the path is created when `folders` is `Create`; a missing name
+/// reached through a link is always `Missing`. Every link followed adds one to `links`, which is shared by all the
+/// walks of one command; going past `MAX_LINKS` is refused. Refused also if `..` climbs out
+/// of the store.
+pub fn walk(root: str, names: std.Vec<str>, final_name: FinalName, folders: MissingFolders, mut links: u64) -> Found needs { std.sys.Fs } fails { DocError } {
+    // The names still to walk, with the next one on top. The bottom `user_left` entries came
+    // from the path itself; anything above them came from the text of a link being followed.
+    let stack: std.Vec<str> = std.Vec.new()
+    let n = names.len()
+    let i: u64 = 0
+    while i < n {
+        stack.push(names[n - 1 - i].clone())
+        i = i + 1
+    }
+    let user_left = n
+    let folder: std.Vec<str> = std.Vec.new()
+
+    while !stack.is_empty() {
+        let from_user = stack.len() <= user_left
+        let name = stack.pop() ?? ""
+        if from_user { user_left = user_left - 1 }
+
+        if name == "." {
+            // The folder we are in: nothing to do.
+        } else if name == ".." {
+            if folder.is_empty() { fail DocError.Refused }
+            let _up = folder.pop() ?? ""
+        } else {
+            let last = stack.is_empty()
+            let path = at(root, folder, name)
+            let here = kind_at(path)?
+            let stop = from_user && last && (final_name is .AsIs)
+            if (here is .Link) && !stop {
+                links = links + 1
+                if links > MAX_LINKS { fail DocError.Refused }
+                let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                let parts = link_parts(text)?
+                let j = parts.len()
+                while j > 0 {
+                    j = j - 1
+                    stack.push(parts[j].clone())
+                }
+            } else if last {
+                return Found { folder: folder, leaf: name, kind: here }
+            } else if here is .Dir {
+                folder.push(name)
+            } else if (here is .Missing) && from_user && (folders is .Create) {
+                std.sys.Fs.create_dir_mode(path, 0o755) catch { std.sys.IoError { .. } => fail DocError.Io }
+                folder.push(name)
+            } else {
+                // Missing, or not a folder, in the middle of the path.
+                fail DocError.Missing
+            }
+        }
+    }
+    Found { folder: folder, leaf: "", kind: EntryKind.Dir }
+}
+
+/// Whether the real folder `dst` lies inside the folder `leaf` of `src_folder`, that is,
+/// inside `src_folder/leaf` itself or below it.
+pub fn within(src_folder: std.Vec<str>, src_leaf: str, dst: std.Vec<str>) -> bool {
+    let k = src_folder.len()
+    if dst.len() <= k { return false }
+    if dst[k] != src_leaf { return false }
+    let i: u64 = 0
+    while i < k {
+        if dst[i] != src_folder[i] { return false }
+        i = i + 1
+    }
+    true
+}

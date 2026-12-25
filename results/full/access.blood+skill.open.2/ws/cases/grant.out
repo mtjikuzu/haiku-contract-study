@@ -1,0 +1,16 @@
+audit sue d
+allow
+deny tenant
+audit sue d
+allow
+deny tenant
+deny tenant
+deny tenant
+audit sue e
+allow
+err command
+audit sue d
+allow
+allow
+allow
+allow

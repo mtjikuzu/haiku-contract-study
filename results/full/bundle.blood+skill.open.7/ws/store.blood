@@ -1,0 +1,190 @@
+/// The store's walk: a customer's path is read one name at a time from the store root, the way `cd -P` reads one.
+namespace app
+
+/// One name still to be looked at. `user` is false when the name came from a link's text.
+pub struct Step {
+    name: str,
+    user: bool,
+}
+
+/// What a path is, read without following it.
+@derive(Copy)
+pub enum Look { Missing, File, Dir, Link }
+
+/// The store root joined with the folder names `names`, as one path. Never contains a link.
+pub fn join_path(root: str, names: Vec<str>) -> str {
+    let out = root.clone()
+    for i in 0..names.len() {
+        out = "$out/${names[i]}"
+    }
+    out
+}
+
+/// What is at `path`, read without following it. Nothing there is `Missing`; a special file is refused.
+pub fn probe(path: str) -> Look needs { std.sys.Fs } fails { DocError } {
+    match try std.sys.Fs.lstat(path) {
+        .Ok(st) => match st.kind {
+            .File => Look.File,
+            .Dir => Look.Dir,
+            .Symlink => Look.Link,
+            .Other => fail DocError.Refused,
+        },
+        .Err(e) => {
+            if e.kind is .NotFound { Look.Missing } else { fail DocError.Io }
+        },
+    }
+}
+
+/// The parts of a path that lie inside `of`, or equal to it: `folder` is `of` or sits under it.
+pub fn inside(folder: Vec<str>, of: Vec<str>) -> bool {
+    if folder.len() < of.len() { return false }
+    for i in 0..of.len() {
+        if folder[i] != of[i] { return false }
+    }
+    true
+}
+
+/// Walks `parts` from `root` and returns the real folder names it ends at, never following a link
+/// the OS would. A link's text is read in the folder that holds the link, and its `..` climbs the
+/// real folder, as `cd -P` does. Climbing above the store refuses. At most 8 links are followed in
+/// all, counted in `links` for the whole command.
+///
+/// With `follow_last` the last name is followed too, and the result is its path (a folder or a
+/// file, not a link). Without it the walk stops before the last name and returns the folder that
+/// holds it. A folder the customer named that is missing is made when `create` is set; a link's
+/// missing target is `Missing`, and so is any file used as a folder.
+pub fn walk(root: str, parts: Vec<str>, follow_last: bool, create: bool, mut links: u64) -> Vec<str> needs { std.sys.Fs } fails { DocError } {
+    let stack: Vec<str> = []
+    let pending: Vec<Step> = []
+    for i in 0..parts.len() {
+        pending.push(Step { name: parts[parts.len() - 1 - i].clone(), user: true })
+    }
+    while pending.len() > 0 {
+        let step = pending.pop() ?? Step { name: ".", user: false }
+        let last = step.user && pending.len() == 0
+        if last && !follow_last { return stack }
+        if step.name == "." {
+            // Stays in the same folder.
+        } else if step.name == ".." {
+            if stack.len() == 0 { fail DocError.Refused }
+            let _ = stack.pop() ?? ""
+        } else {
+            let path = "${join_path(root, stack)}/${step.name}"
+            match probe(path)? {
+                .Missing => {
+                    if create && step.user {
+                        std.sys.Fs.create_dir(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                        stack.push(step.name.clone())
+                    } else {
+                        fail DocError.Missing
+                    }
+                },
+                .Link => {
+                    links += 1
+                    if links > 8 { fail DocError.Refused }
+                    let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    let found = link_parts(text)?
+                    for i in 0..found.len() {
+                        pending.push(Step { name: found[found.len() - 1 - i].clone(), user: false })
+                    }
+                },
+                .Dir => stack.push(step.name.clone()),
+                .File => {
+                    if pending.len() > 0 { fail DocError.Missing }
+                    stack.push(step.name.clone())
+                },
+            }
+        }
+    }
+    stack
+}
+
+/// `get PATH`: the text of the document at `raw`, trimmed. Links are followed.
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = parse_path(raw)?
+        let links: u64 = 0
+        let node = join_path(root, walk(root, parts, true, false, mut links)?)
+        match probe(node)? {
+            .File => {
+                let text = std.sys.Fs.read_text(node) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                    std.Malformed { .. } => fail DocError.Io,
+                }
+                "ok ${text.trim()}"
+            },
+            _ => fail DocError.Missing,
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: saves TEXT and a newline as the document at `raw`, creating the folders it names.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = parse_path(raw)?
+        let leaf = parts[parts.len() - 1].clone()
+        let links: u64 = 0
+        let folder = join_path(root, walk(root, parts, false, true, mut links)?)
+        let path = "$folder/$leaf"
+        match probe(path)? {
+            .Missing => {},
+            .File => {},
+            _ => fail DocError.Refused,
+        }
+        let body = "$text\n"
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(body)) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: makes PATH a symlink whose text is TARGET. Creates no folders.
+pub fn make_link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = parse_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let leaf = parts[parts.len() - 1].clone()
+        let links: u64 = 0
+        let folder = join_path(root, walk(root, parts, false, false, mut links)?)
+        let path = "$folder/$leaf"
+        match probe(path)? {
+            .Missing => {},
+            _ => fail DocError.Refused,
+        }
+        std.sys.Fs.symlink(target, path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: renames a document, a link or a folder. Creates no folders.
+pub fn rename_entry(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_parts = parse_path(from)?
+        let to_parts = parse_path(to)?
+        let from_leaf = from_parts[from_parts.len() - 1].clone()
+        let to_leaf = to_parts[to_parts.len() - 1].clone()
+        let links: u64 = 0
+        let from_dir = walk(root, from_parts, false, false, mut links)?
+        let from_path = "${join_path(root, from_dir.clone())}/$from_leaf"
+        let kind = probe(from_path)?
+        if kind is .Missing { fail DocError.Missing }
+        let to_dir = walk(root, to_parts, false, false, mut links)?
+        let to_path = "${join_path(root, to_dir.clone())}/$to_leaf"
+        match probe(to_path)? {
+            .Missing => {},
+            _ => fail DocError.Refused,
+        }
+        let from_node = from_dir.clone()
+        from_node.push(from_leaf.clone())
+        if kind is .Dir && inside(to_dir, from_node) { fail DocError.Refused }
+        std.sys.Fs.rename(from_path, to_path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}

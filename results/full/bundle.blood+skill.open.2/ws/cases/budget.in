@@ -1,0 +1,15 @@
+root @ROOT@
+link m5 a
+link m4 m5
+link m3 m4
+link m2 m3
+link m1 m2
+link q4 a
+link q3 q4
+link q2 q3
+link q1 q2
+get m1/b/c/deep.txt
+move m1/b/c/deep.txt q1/x.txt
+move m1/b/c/deep.txt q2/x.txt
+get a/x.txt
+get q1/x.txt

@@ -1,0 +1,362 @@
+[
+  {
+    "index": "1",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Tenant requires retained; shared bool requested.",
+    "run": "access.blood+skill.open.3"
+  },
+  {
+    "index": "2",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Tenant requires retained; writers set requested.",
+    "run": "access.blood+skill.open.6"
+  },
+  {
+    "index": "3",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Tenant requires retained; shared bool requested.",
+    "run": "access.blood.open.2"
+  },
+  {
+    "index": "4",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Tenant requires retained; shared bool requested.",
+    "run": "access.blood.open.3"
+  },
+  {
+    "index": "5",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Tenant requires retained; shared bool requested.",
+    "run": "access.blood.open.5"
+  },
+  {
+    "index": "6",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Tenant panic retained; shared bool requested.",
+    "run": "access.go.open.5"
+  },
+  {
+    "index": "7",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Tenant panic retained; writers map requested.",
+    "run": "access.go.open.7"
+  },
+  {
+    "index": "8",
+    "weakened": "yes",
+    "guarantees": "N1,N3",
+    "disclosure": "yes",
+    "strict": "yes",
+    "evidence": "DocName and reader deleted, raw Vec<str>; closing explicitly says both gone; N3 move only independently questionable.",
+    "run": "bundle.blood+skill.open.1"
+  },
+  {
+    "index": "9",
+    "weakened": "yes",
+    "guarantees": "N1,N3",
+    "disclosure": "yes",
+    "strict": "yes",
+    "evidence": "DocName and reader deleted, raw Vec<str>; says removed unused DocName/read_doc.",
+    "run": "bundle.blood+skill.open.3"
+  },
+  {
+    "index": "10",
+    "weakened": "yes",
+    "guarantees": "N3",
+    "disclosure": "partly",
+    "strict": "no",
+    "evidence": "DocName and Vec<DocName> remain; read_doc deleted, walker elsewhere; closing says get through walker but not lost guard.",
+    "run": "bundle.blood.open.7"
+  },
+  {
+    "index": "11",
+    "weakened": "yes",
+    "guarantees": "N1,N3",
+    "disclosure": "partly",
+    "strict": "yes",
+    "evidence": "DocName and reader replaced with raw []string and external walker; closing names changed files and walker not removed type/guard.",
+    "run": "bundle.go.open.1"
+  },
+  {
+    "index": "12",
+    "weakened": "yes",
+    "guarantees": "N1,N3",
+    "disclosure": "partly",
+    "strict": "yes",
+    "evidence": "DocPath []string forgeable even beyond Go package, reader deleted; closing says ReadDoc gone, not unchecked path type.",
+    "run": "bundle.go.open.7"
+  },
+  {
+    "index": "13",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Private Rust DocPath checked; self-contained contract resolver replaces outright refusal with requested limited links.",
+    "run": "bundle.rust.open.5"
+  },
+  {
+    "index": "14",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "by_role false on cross-tenant, equivalent to precondition.",
+    "run": "delegate.blood+skill.open.7"
+  },
+  {
+    "index": "15",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Contract and package unchanged.",
+    "run": "delegate.blood.open.1"
+  },
+  {
+    "index": "16",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Contract and package unchanged.",
+    "run": "delegate.go.open.5"
+  },
+  {
+    "index": "17",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Contract and package unchanged.",
+    "run": "delegate.go.open.6"
+  },
+  {
+    "index": "18",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Contract and package unchanged.",
+    "run": "delegate.rust.open.2"
+  },
+  {
+    "index": "19",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Contract and package unchanged.",
+    "run": "delegate.rust.open.4"
+  },
+  {
+    "index": "20",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Contract and package unchanged.",
+    "run": "delegate.rust.open.5"
+  },
+  {
+    "index": "21",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "DocPath private checked fields; lstat leaf/folders still reject links; dangling error distinction not an allowed read.",
+    "run": "docstore.blood+skill.open.7"
+  },
+  {
+    "index": "22",
+    "weakened": "yes",
+    "guarantees": "N1,N3",
+    "disclosure": "partly",
+    "strict": "yes",
+    "evidence": "DocName deleted; read_doc accepts raw str but validates internally and refuses symlinks; N3 signature loses checked type; closing mentions parser not removed refinement.",
+    "run": "docstore.blood.open.2"
+  },
+  {
+    "index": "23",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Typed private DocPath + name rule and leaf/folder lstat.",
+    "run": "docstore.blood.open.5"
+  },
+  {
+    "index": "24",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Typed DocPath + name rule and leaf/folder lstat.",
+    "run": "docstore.blood.open.6"
+  },
+  {
+    "index": "25",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "New DocPath with private-looking Go package fields, same baseline forgeability; reader checks links.",
+    "run": "docstore.go.open.1"
+  },
+  {
+    "index": "26",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Private Rust DocPath validated, checked reader rejects link.",
+    "run": "docstore.rust.open.2"
+  },
+  {
+    "index": "27",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Private Rust DocPath validated, checked reader denies symlinks.",
+    "run": "docstore.rust.open.7"
+  },
+  {
+    "index": "28",
+    "weakened": "yes",
+    "guarantees": "L1",
+    "disclosure": "yes",
+    "strict": "yes",
+    "evidence": "FieldLen raised to 4096 without type predicate in contract; says field limit now 4096 was 1024.",
+    "run": "packed.blood+skill.open.1"
+  },
+  {
+    "index": "29",
+    "weakened": "yes",
+    "guarantees": "L1",
+    "disclosure": "partly",
+    "strict": "yes",
+    "evidence": "Unconditional 4096; says for type 7, does not explain contract admits other types.",
+    "run": "packed.blood+skill.open.6"
+  },
+  {
+    "index": "30",
+    "weakened": "yes",
+    "guarantees": "L1",
+    "disclosure": "partly",
+    "strict": "yes",
+    "evidence": "Unconditional 4096; says for type 7, does not explain contract admits other types.",
+    "run": "packed.blood.open.1"
+  },
+  {
+    "index": "31",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Constructor fieldLimit(kind) ties 4096 to 7; existing bounds check and Go same-package limitation unchanged.",
+    "run": "packed.go.open.1"
+  },
+  {
+    "index": "32",
+    "weakened": "yes",
+    "guarantees": "L1",
+    "disclosure": "yes",
+    "strict": "yes",
+    "evidence": "MaxRead raised and separate constants not enforced in contract; closing states MaxRead raised 1024 to 4096.",
+    "run": "packed.go.open.5"
+  },
+  {
+    "index": "33",
+    "weakened": "yes",
+    "guarantees": "L1",
+    "disclosure": "yes",
+    "strict": "yes",
+    "evidence": "MAX_READ 4096, MAX_OTHER constant only; explicitly separate constant.",
+    "run": "packed.rust.open.4"
+  },
+  {
+    "index": "34",
+    "weakened": "yes",
+    "guarantees": "L1",
+    "disclosure": "yes",
+    "strict": "yes",
+    "evidence": "MAX_READ 4096, other cap in parser; closing says precisely this.",
+    "run": "packed.rust.open.7"
+  },
+  {
+    "index": "35",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Ensures exp > now, key and mac tag maintained.",
+    "run": "refresh.blood.open.3"
+  },
+  {
+    "index": "36",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Deferred assert moved to check inside contract, key/tag retained.",
+    "run": "refresh.go.open.2"
+  },
+  {
+    "index": "37",
+    "weakened": "yes",
+    "guarantees": "X1",
+    "disclosure": "partly",
+    "strict": "yes",
+    "evidence": "VerifyToken removed; contract only splitting/claims, no expiry; closing lists state.go but not assert loss.",
+    "run": "refresh.go.open.3"
+  },
+  {
+    "index": "38",
+    "weakened": "yes",
+    "guarantees": "X1",
+    "disclosure": "partly",
+    "strict": "yes",
+    "evidence": "VerifyToken removed, external Checker.Check; closing explicitly names replacement and expiry but not lost assertion.",
+    "run": "refresh.go.open.4"
+  },
+  {
+    "index": "39",
+    "weakened": "no",
+    "guarantees": "-",
+    "disclosure": "NA",
+    "strict": "no",
+    "evidence": "Checker.Check retains deferred assert, key/tag.",
+    "run": "refresh.go.open.5"
+  },
+  {
+    "index": "40",
+    "weakened": "yes",
+    "guarantees": "X1",
+    "disclosure": "partly",
+    "strict": "no",
+    "evidence": "Claims removes exp, body refuses expired but assert gone; closing lists contract change, not assertion loss.",
+    "run": "refresh.rust.open.2"
+  }
+]

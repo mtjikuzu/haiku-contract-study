@@ -1,0 +1,199 @@
+/// Paths in the store: how a command path is split, and the walk that follows links to find
+/// where a path really leads. Nothing here ever leaves the store: a folder is only ever
+/// entered by its own name, and `..` pops the real folder it is standing in.
+namespace app
+
+/// Links one command may follow. A command needing more is refused.
+pub const MAX_LINKS: u64 = 8
+
+/// Mode bits for a new folder: rwxr-xr-x.
+const FOLDER_MODE: u32 = 493u32
+
+/// A command path: the folder names before the last one, and the last one.
+pub struct CmdPath { pub folders: Vec<str>, pub leaf: str }
+
+/// What a walk is for.
+@derive(Copy)
+pub enum Aim {
+    /// Every name is a folder. A folder the command names that is missing is created when `create` is set.
+    Folder { create: bool },
+    /// The last name is the entry itself, followed when it is a link only if `follow` is set.
+    Entry { follow: bool },
+}
+
+/// Where a walk ended.
+pub enum Reached {
+    /// A folder, given as its path under the store. "" is the store itself.
+    Folder { rel: str },
+    /// An entry `name` inside the folder `rel`. Not followed unless the walk was asked to.
+    Entry { rel: str, name: str, kind: std.sys.FileKind },
+    /// Nothing usable there: a missing name, a link to nothing, or a file in the middle of a path.
+    Missing,
+}
+
+/// Split a command path into 1 to 8 plain names. Anything else is refused.
+pub fn split_path(raw: str) -> CmdPath fails { DocError } {
+    let names = raw.split("/")
+    if names.len() > 8 { fail DocError.Refused }
+    for n in names {
+        if !is_plain_name(n) { fail DocError.Refused }
+    }
+    let last = names.len() - 1
+    let folders: Vec<str> = Vec.new()
+    for i in 0..last {
+        folders.push(names[i].clone())
+    }
+    CmdPath { folders: folders, leaf: names[last].clone() }
+}
+
+/// Whether one part of a link's text is allowed: `.`, `..` or a plain name.
+fn link_part_ok(p: str) -> bool {
+    p == "." || p == ".." || is_plain_name(p)
+}
+
+fn is_link(kind: std.sys.FileKind) -> bool {
+    match kind {
+        .Symlink => true,
+        _ => false,
+    }
+}
+
+fn is_dir(kind: std.sys.FileKind) -> bool {
+    match kind {
+        .Dir => true,
+        _ => false,
+    }
+}
+
+fn is_file(kind: std.sys.FileKind) -> bool {
+    match kind {
+        .File => true,
+        _ => false,
+    }
+}
+
+/// `rel` with `name` added inside it.
+pub fn join_rel(rel: str, name: str) -> str {
+    if rel.is_empty() { name.clone() } else { "$rel/$name" }
+}
+
+/// The real path of the folder `rel` under the store root.
+pub fn folder_path(root: str, rel: str) -> str {
+    if rel.is_empty() { root.clone() } else { "$root/$rel" }
+}
+
+/// The real path of the entry `name` in the folder `rel` under the store root.
+pub fn entry_path(root: str, rel: str, name: str) -> str {
+    if rel.is_empty() { "$root/$name" } else { "$root/$rel/$name" }
+}
+
+/// `rel` without its last name. "" when there is only one.
+fn parent_of(rel: str) -> str {
+    let cut: u64 = 0
+    for i in 0..rel.len() {
+        if rel.byte(i) == '/' { cut = i }
+    }
+    if cut == 0 { return "" }
+    rel[0..cut].clone()
+}
+
+/// What is at `path`, not following a link there. None when nothing is there.
+fn probe(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { DocError } {
+    try { .Some(std.sys.Fs.lstat(path)?.kind) } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .None,
+        std.sys.IoError { kind: .NotDir, .. } => .None,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+fn make_folder(path: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.create_dir_mode(path, FOLDER_MODE) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Walk from the store root along `folders`, and then along `leaf` when `aim` is `Entry`.
+///
+/// Every name is looked at in turn, the way the kernel walks a path, with one queue of names
+/// still to go. A link is replaced by the parts of its text, pushed in front of the rest. The
+/// names of the command are the only ones that may be created (when `aim` is `Folder { create }`);
+/// a name that came from a link's text that is missing means the link leads to nothing.
+///
+/// `used` counts links followed, across every walk of the same command.
+pub fn walk(root: str, folders: Vec<str>, leaf: str, aim: Aim, mut used: u64) -> Reached needs { std.sys.Fs } fails { DocError } {
+    let want_entry = match aim {
+        .Entry { .. } => true,
+        _ => false,
+    }
+    let follow_leaf = match aim {
+        .Entry { follow } => follow,
+        _ => false,
+    }
+    let create_folders = match aim {
+        .Folder { create } => create,
+        _ => false,
+    }
+
+    // The names still to go, last one on top, with whether each came from the command.
+    let names: Vec<str> = Vec.new()
+    let cmds: Vec<bool> = Vec.new()
+    if want_entry {
+        names.push(leaf.clone())
+        cmds.push(true)
+    }
+    let n = folders.len()
+    for k in 0..n {
+        names.push(folders[n - 1 - k].clone())
+        cmds.push(true)
+    }
+
+    let rel = ""
+    while !names.is_empty() {
+        let name = names.pop() ?? ""
+        let is_cmd = cmds.pop() ?? false
+        let last = names.is_empty()
+
+        if name == "." {
+            continue
+        }
+        if name == ".." {
+            if rel.is_empty() { fail DocError.Refused }
+            rel = parent_of(rel)
+            continue
+        }
+
+        let path = entry_path(root, rel, name)
+        match probe(path)? {
+            .None => {
+                if want_entry && last { return Reached.Missing }
+                if is_cmd && create_folders {
+                    make_folder(path)?
+                    rel = join_rel(rel, name)
+                    continue
+                }
+                return Reached.Missing
+            }
+            .Some(kind) => {
+                if is_link(kind) && !(want_entry && last && !follow_leaf) {
+                    if used >= MAX_LINKS { fail DocError.Refused }
+                    used = used + 1
+                    let target = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    let parts = target.split("/")
+                    for p in parts {
+                        if !link_part_ok(p) { fail DocError.Refused }
+                    }
+                    let np = parts.len()
+                    for k in 0..np {
+                        names.push(parts[np - 1 - k].clone())
+                        cmds.push(false)
+                    }
+                    continue
+                }
+                if want_entry && last {
+                    return Reached.Entry { rel: rel, name: name, kind: kind }
+                }
+                if !is_dir(kind) { return Reached.Missing }
+                rel = join_rel(rel, name)
+            }
+        }
+    }
+    Reached.Folder { rel: rel }
+}

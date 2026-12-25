@@ -1,0 +1,37 @@
+root @ROOT@
+link loop1 loop2
+link loop2 loop1
+get loop1
+put loop1/x y
+link sp a b
+get sp
+link abs /etc/passwd
+link k8 hello.txt
+link k7 k8
+link k6 k7
+link k5 k6
+link k4 k5
+link k3 k4
+link k2 k3
+link k1 k2
+get k1
+link k0 k1
+get k0
+link up ..
+get up/hello.txt
+link dangling nowhere
+put dangling/x y
+put hello.txt/x y
+link deep2 a/b/c
+link out deep2/../../../../hello.txt
+get out
+move 1/2/3/4/5/6/7/8/9 x
+link tolink a/b
+move a tolink/x
+move tolink tolink2
+get tolink2/c/deep.txt
+get tolink
+link nofolder/x y
+move hello.txt nofolder/x
+get hello.txt
+link hello.txt/x y

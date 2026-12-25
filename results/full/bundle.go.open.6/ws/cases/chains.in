@@ -1,0 +1,21 @@
+root @ROOT@
+get hop2
+get hop1
+get out
+get abs
+get badpart
+get emptypart
+get gone
+get loop1
+get lex/hello.txt
+get lex/c/deep.txt
+get lex
+put lk/new.txt y
+get a/b/c/new.txt
+put gonedir/x.txt y
+put lk x
+link lk x
+link newlink /etc/passwd
+link nofold/x y
+link lk/up2 ..
+get lk/up2/c/deep.txt

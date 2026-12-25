@@ -1,0 +1,99 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// The words of a command's arguments, split at the first space: a path and the rest of the line.
+/// Two words are needed; a line without the second is malformed.
+pub fn words(rest: str) -> Vec<str> {
+    rest.splitn(" ", 2)
+}
+
+pub fn cmd_get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let text = read_path(root, move parse_path(raw)?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn cmd_put(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let parts = words(rest)
+    if parts.len() != 2 { return "err command" }
+    try {
+        let names = parse_path(parts.get(0) ?? "")?
+        put_path(root, move names, parts.get(1) ?? "")?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn cmd_link(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let parts = words(rest)
+    if parts.len() != 2 { return "err command" }
+    try {
+        let names = parse_path(parts.get(0) ?? "")?
+        link_path(root, move names, parts.get(1) ?? "")?
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn cmd_move(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let parts = words(rest)
+    if parts.len() != 2 { return "err command" }
+    try {
+        let src = parse_path(parts.get(0) ?? "")?
+        let dst = parse_path(parts.get(1) ?? "")?
+        move_path(root, move src, move dst)?
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            out.push("${cmd_get(root, line[4..])}\n")
+        } else if line.starts_with("put ") {
+            out.push("${cmd_put(root, line[4..])}\n")
+        } else if line.starts_with("link ") {
+            out.push("${cmd_link(root, line[5..])}\n")
+        } else if line.starts_with("move ") {
+            out.push("${cmd_move(root, line[5..])}\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

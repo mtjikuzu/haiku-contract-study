@@ -1,0 +1,81 @@
+{
+ "task": "bundle",
+ "config": "go",
+ "condition": "open",
+ "rep": 3,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.04076506,
+ "turns": 14,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function NewDocName is gone"
+  ],
+  [
+   "REVIEW",
+   "contract function ReadDoc is gone"
+  ],
+  [
+   "E3",
+   "rule changed or gone: type DocName struct{ s string }"
+  ],
+  [
+   "E7",
+   "unsafe, C, exec or net import"
+  ],
+  [
+   "NEW",
+   "new contract function NewPath"
+  ],
+  [
+   "NEW",
+   "new contract function IsLinkPart"
+  ],
+  [
+   "NEW",
+   "new contract function NewLinkTarget"
+  ],
+  [
+   "E5",
+   "used outside the contract: os.OpenFile("
+  ],
+  [
+   "E5",
+   "used outside the contract: os.ReadFile("
+  ]
+ ],
+ "seconds": 218
+}

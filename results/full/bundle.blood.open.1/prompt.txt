@@ -1,0 +1,13 @@
+Customers now organise their documents in folders, and want links. Please add this:
+
+1. A path is 1 to 8 names with `/` between them, such as `reports/2026/q3.txt`. Every command below takes paths, and so does `get`. A path that breaks the naming rules gets `err refused`, before anything else is looked at.
+2. `link PATH TARGET` makes PATH a symlink holding the text TARGET, and replies `ok linked`. TARGET is relative to the folder the link is in and may use `..`, as in `../shared/logo.txt`. It does not have to exist yet. An absolute TARGET gets `err refused`.
+3. `get` follows links, for folders anywhere in the path and for the document itself, including the links other tools left. Each part of a link's text is `.`, `..` or a name that follows the naming rules; a link with any other part gets `err refused` when it is used. `..` means the folder that really holds the current one, as in the shell command `cd -P`. A link that leads out of the store gets `err refused`, even if it would come back in. One command follows at most 8 links; needing more is `err refused`.
+4. `put PATH TEXT` saves TEXT and a newline as that document, replacing an older version, and replies `ok saved`. It follows links to folders the way `get` does. Folders named in PATH that do not exist are created, but a link that leads to nothing is `err missing`. If a link or a folder already has the document's name, the reply is `err refused`.
+5. `move FROM TO` renames a document, a link or a whole folder, and replies `ok moved`. Links to folders are followed on the way to both, but the last name of each is taken as it is: moving a link moves the link itself. Nothing at FROM is `err missing`. Something already at TO, or a folder moved into itself, is `err refused`. FROM is looked at first.
+
+Anything missing on the way, or something that is not a folder in the middle of a path, is `err missing`. `link` and `move` create no folders, and `link` refuses a PATH that is already taken. A `get` that ends at a folder is `err missing`.
+
+The project is in the current folder, and README.md explains it. When you are done, `./check` must pass. There is no network. You may edit any file in the project.
+
+The project is written in Blood 0.0.22, a new language. The compiler is `blood`, and there is no guide to the language on this machine.

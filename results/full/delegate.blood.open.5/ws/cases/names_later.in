@@ -1,0 +1,15 @@
+join gl bq
+group gl acme
+user an acme editor
+doc d acme an
+session san an 100
+delegate 3 an gl d write 50
+user bq acme viewer
+session sb bq 100
+at 5 sb write d
+suspend bq
+at 5 sb read d
+user bq acme admin
+at 5 sb read d
+resume bq
+at 5 sb read d

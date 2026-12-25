@@ -1,0 +1,19 @@
+root @ROOT@
+link c8 hello.txt
+link c7 c8
+link c6 c7
+link c5 c6
+link c4 c5
+link c3 c4
+link c2 c3
+link c1 c2
+get c1
+link c0 c1
+get c0
+link loopa loopb
+link loopb loopa
+get loopa
+put loopa/x y
+link pt c1
+put pt/x z
+get pt

@@ -1,0 +1,145 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// `get PATH`: the document's text, trimmed.
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(raw)?
+        let w = Walker { root: root.clone(), links: 0 }
+        let stop = walk(mut w, names, false, true)?
+        if !stop.named { fail DocError.Missing }
+        let path = phys(root, stop.at, stop.name)
+        let kind = kind_at(path)?
+        if !(kind is Entry.File) { fail DocError.Missing }
+        let text = read_doc(path)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document at PATH, creating folders on the way.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(raw)?
+        let w = Walker { root: root.clone(), links: 0 }
+        let stop = walk(mut w, names, true, false)?
+        let path = phys(root, stop.at, stop.name)
+        let kind = kind_at(path)?
+        if kind is Entry.Folder || kind is Entry.Link || kind is Entry.Other { fail DocError.Refused }
+        write_doc(path, "$text\n")?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: make PATH a symlink whose text is TARGET.
+pub fn link_doc(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let w = Walker { root: root.clone(), links: 0 }
+        let stop = walk(mut w, names, false, false)?
+        let path = phys(root, stop.at, stop.name)
+        let kind = kind_at(path)?
+        if !(kind is Entry.Absent) { fail DocError.Refused }
+        std.sys.Fs.symlink(target, path) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: rename whatever is at FROM to TO. The last name of each is taken as it is.
+pub fn move_doc(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = parse_path(from)?
+        let to_names = parse_path(to)?
+        let w = Walker { root: root.clone(), links: 0 }
+        let src = walk(mut w, from_names, false, false)?
+        let src_path = phys(root, src.at, src.name)
+        let src_kind = kind_at(src_path)?
+        if src_kind is Entry.Absent { fail DocError.Missing }
+        let dst = walk(mut w, to_names, false, false)?
+        let dst_path = phys(root, dst.at, dst.name)
+        let dst_kind = kind_at(dst_path)?
+        if !(dst_kind is Entry.Absent) { fail DocError.Refused }
+        // A folder may not move into itself: the target must not lie inside the folder being moved.
+        if src_kind is Entry.Folder && dst_path.starts_with("$src_path/") { fail DocError.Refused }
+        std.sys.Fs.rename(src_path, dst_path) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The arguments of `put`, `link` and `move`: the text before the first space and the text after it.
+/// A line with no space after its first argument is malformed.
+pub fn put_cmd(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let pair = rest.split_once(" ") catch { std.NotFound { .. } => return "err command" }
+    put(root, pair.before, pair.after)
+}
+
+pub fn link_cmd(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let pair = rest.split_once(" ") catch { std.NotFound { .. } => return "err command" }
+    link_doc(root, pair.before, pair.after)
+}
+
+pub fn move_cmd(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let pair = rest.split_once(" ") catch { std.NotFound { .. } => return "err command" }
+    move_doc(root, pair.before, pair.after)
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = put_cmd(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let reply = link_cmd(root, line[5..])
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let reply = move_cmd(root, line[5..])
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

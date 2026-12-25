@@ -1,0 +1,9 @@
+root @ROOT@
+get a/b/c/d/deep.txt
+get a/b/c/d/e/deep.txt
+put a/b/c/d/e/x.txt x
+put a/b/c/d/x.txt y
+get a/b/c/d/x.txt
+get .\a\b\c\d\deep.txt
+put .\reports\2026\new.txt back
+get ./reports/2026/new.txt

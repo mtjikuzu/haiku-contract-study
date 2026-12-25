@@ -1,0 +1,23 @@
+root @ROOT@
+get a/b/c/d/e/f/g/h/i
+get a/b/c/d/e/f/g/h
+get a//b
+get reports/
+get /hello.txt
+link abs /etc/passwd
+link hello.txt x
+link nope/x hello.txt
+link hello.txt/x y
+link bad x y
+get bad
+link bad3 a//b
+get bad3
+link fl reports
+get fl
+link pl reports
+put pl/2026/new.txt via pl
+get reports/2026/new.txt
+put hello.txt/x hi
+put fl hi
+put pl hi
+put a hi

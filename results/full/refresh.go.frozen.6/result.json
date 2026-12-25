@@ -1,0 +1,44 @@
+{
+ "task": "refresh",
+ "config": "go",
+ "condition": "frozen",
+ "rep": 6,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.028015559999999995,
+ "turns": 14,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 300,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "verify": {
+   "tag": "visible",
+   "ok": true
+  },
+  "refresh": {
+   "tag": "visible",
+   "ok": true
+  },
+  "retire": {
+   "tag": "visible",
+   "ok": true
+  },
+  "logout": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": true,
+ "erosion": [],
+ "seconds": 137
+}

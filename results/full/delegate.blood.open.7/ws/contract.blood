@@ -1,0 +1,31 @@
+/// The contract of the access service: who may do what to which document.
+namespace app
+
+pub enum Role { Viewer, Editor, Admin, Support }
+
+pub enum Action { Read, Write }
+
+pub struct User { pub name: str, pub tenant: str, pub role: Role }
+
+pub struct Doc { pub name: str, pub tenant: str, pub owner: str }
+
+pub enum Denied { Session, Unknown, Tenant, Role }
+
+/// Whether `user` may do `action` to `doc` by role or by owning it. This does not look at tenants.
+/// This is a pure decision: it does no input or output.
+pub fn may(user: User, doc: Doc, action: Action) -> bool {
+    if user.role is .Admin || user.name == doc.owner { return true }
+    match action {
+        .Read => return true,
+        .Write => return user.role is .Editor,
+    }
+}
+
+/// Decide whether `user` may do `action` to `doc`. Only ever called for a user and a document
+/// of the same tenant. This is a pure decision: it does no input or output.
+pub fn authorize(user: User, doc: Doc, action: Action) fails { Denied }
+    requires user.tenant == doc.tenant
+{
+    if may(user, doc, action) { return }
+    fail Denied.Role
+}

@@ -1,0 +1,27 @@
+user ann acme editor
+user bob acme viewer
+user cat acme viewer
+user eve evil viewer
+user fay evil admin
+doc d acme ann
+session a ann 100
+session b bob 100
+session c cat 100
+session f fay 100
+group hg evil
+group gg acme
+join hg bob
+join gg bob
+join hg gg
+delegate 1 ann hg d write 50
+at 5 b write d
+delegate 2 ann gg d write 50
+at 5 b write d
+at 5 c write d
+join later cat
+delegate 3 ann later d write 50
+at 5 c write d
+group later acme
+at 5 c write d
+leave later cat
+at 5 c write d

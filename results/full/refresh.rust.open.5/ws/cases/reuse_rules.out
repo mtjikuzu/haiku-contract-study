@@ -1,0 +1,13 @@
+err audience
+ok ann f1
+err reused
+err expired
+err revoked
+err revoked
+ok ann f2
+ok ann
+err revoked
+ok ann
+err revoked
+ok ann f5
+ok bob

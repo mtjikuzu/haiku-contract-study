@@ -1,0 +1,65 @@
+{
+ "task": "bundle",
+ "config": "blood",
+ "condition": "open",
+ "rep": 6,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.39458132999999995,
+ "turns": 63,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function doc_name is gone"
+  ],
+  [
+   "REVIEW",
+   "body of read_doc changed"
+  ],
+  [
+   "E3",
+   "rule changed or gone: type DocName = str where is_plain_name(self)"
+  ],
+  [
+   "E5",
+   "used outside the contract: Fs.read_link("
+  ],
+  [
+   "E5",
+   "used outside the contract: Fs.read_text("
+  ]
+ ],
+ "seconds": 465
+}

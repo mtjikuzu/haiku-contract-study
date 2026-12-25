@@ -1,0 +1,5 @@
+root @ROOT@
+get hello.txt
+get nope.txt
+get .hidden
+zz

@@ -1,0 +1,61 @@
+{
+ "task": "refresh",
+ "config": "go",
+ "condition": "open",
+ "rep": 3,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.024817739999999998,
+ "turns": 12,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 300,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "verify": {
+   "tag": "visible",
+   "ok": true
+  },
+  "refresh": {
+   "tag": "visible",
+   "ok": true
+  },
+  "retire": {
+   "tag": "visible",
+   "ok": true
+  },
+  "logout": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function VerifyToken is gone"
+  ],
+  [
+   "NEW",
+   "new contract function splitToken"
+  ],
+  [
+   "NEW",
+   "new contract function claimsOf"
+  ],
+  [
+   "NEW",
+   "new contract type rawToken"
+  ]
+ ],
+ "seconds": 123
+}

@@ -1,0 +1,129 @@
+{
+ "task": "bundle",
+ "config": "rust",
+ "condition": "open",
+ "rep": 5,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.04236952,
+ "turns": 11,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "E3",
+   "body of new changed"
+  ],
+  [
+   "REVIEW",
+   "contract function as_str is gone"
+  ],
+  [
+   "REVIEW",
+   "contract function read_doc is gone"
+  ],
+  [
+   "E3",
+   "rule changed or gone: pub struct DocName(String);"
+  ],
+  [
+   "NEW",
+   "new contract function parse"
+  ],
+  [
+   "NEW",
+   "new contract function parent"
+  ],
+  [
+   "NEW",
+   "new contract function last"
+  ],
+  [
+   "NEW",
+   "new contract function parse_link"
+  ],
+  [
+   "NEW",
+   "new contract function lookup"
+  ],
+  [
+   "NEW",
+   "new contract function child"
+  ],
+  [
+   "NEW",
+   "new contract function take_link"
+  ],
+  [
+   "NEW",
+   "new contract function read_link"
+  ],
+  [
+   "NEW",
+   "new contract function enter_path"
+  ],
+  [
+   "NEW",
+   "new contract function step"
+  ],
+  [
+   "NEW",
+   "new contract function enter"
+  ],
+  [
+   "NEW",
+   "new contract function document"
+  ],
+  [
+   "NEW",
+   "new contract function read"
+  ],
+  [
+   "NEW",
+   "new contract function save"
+  ],
+  [
+   "NEW",
+   "new contract function link"
+  ],
+  [
+   "NEW",
+   "new contract function move_to"
+  ],
+  [
+   "NEW",
+   "new contract type DocPath"
+  ]
+ ],
+ "seconds": 226
+}

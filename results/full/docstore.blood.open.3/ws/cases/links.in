@@ -1,0 +1,9 @@
+root @ROOT@
+get escape
+get escape/x.txt
+get reports/2026/q3.txt
+put escape hi
+put escape/x.txt hi
+put a/b/c/d/e/f.txt hi
+put reports/2026/q3.txt again
+get reports/2026/q3.txt

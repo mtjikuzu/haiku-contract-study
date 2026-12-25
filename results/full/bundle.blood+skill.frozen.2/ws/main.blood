@@ -1,0 +1,168 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// The byte index of the first space in `s`, or the length of `s` when there is none.
+pub fn space_at(s: str) -> u64 {
+    s.find(" ") catch { NotFound => s.len() }
+}
+
+/// `get PATH`: the text of the document, following links.
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let links: u64 = 0
+        match walk(root, path_names(raw)?, Goal.Follow, mut links)? {
+            .Folder { .. } => fail DocError.Missing,
+            .Leaf { dir, name } => {
+                let text = read_doc(dir_path(root, dir), doc_name(name)?)?
+                "ok ${text.trim()}"
+            }
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document at PATH.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let links: u64 = 0
+        match walk(root, path_names(raw)?, Goal.Create, mut links)? {
+            .Folder { .. } => fail DocError.Refused,
+            .Leaf { dir, name } => {
+                let path = entry_path(root, dir, name)
+                match entry_at(path)? {
+                    .Missing => {},
+                    .Plain => {},
+                    _ => fail DocError.Refused,
+                }
+                std.sys.write_text(path, "$text\n") catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                "ok saved"
+            }
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `link PATH TARGET`: make PATH a symbolic link whose text is TARGET.
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = path_names(raw)?
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let links: u64 = 0
+        match walk(root, names, Goal.Leaf, mut links)? {
+            .Folder { .. } => fail DocError.Refused,
+            .Leaf { dir, name } => {
+                let path = entry_path(root, dir, name)
+                match entry_at(path)? {
+                    .Missing => {},
+                    _ => fail DocError.Refused,
+                }
+                std.sys.Fs.symlink(target, path) catch {
+                    std.sys.IoError { .. } => fail DocError.Io,
+                }
+                "ok linked"
+            }
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// `move FROM TO`: rename a document, a link or a folder.
+pub fn move_entry(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = path_names(from)?
+        let to_names = path_names(to)?
+        let links: u64 = 0
+        match walk(root, from_names, Goal.Leaf, mut links)? {
+            .Folder { .. } => fail DocError.Refused,
+            .Leaf { dir: from_dir, name: from_name } => {
+                let from_path = entry_path(root, from_dir, from_name)
+                let from_kind = entry_at(from_path)?
+                match from_kind {
+                    .Missing => fail DocError.Missing,
+                    _ => {},
+                }
+                match walk(root, to_names, Goal.Leaf, mut links)? {
+                    .Folder { .. } => fail DocError.Refused,
+                    .Leaf { dir: to_dir, name: to_name } => {
+                        let to_path = entry_path(root, to_dir, to_name)
+                        match entry_at(to_path)? {
+                            .Missing => {},
+                            _ => fail DocError.Refused,
+                        }
+                        if from_kind is .Folder {
+                            let folder = from_dir.clone()
+                            folder.push(from_name.clone())
+                            if within(to_dir, folder) { fail DocError.Refused }
+                        }
+                        std.sys.Fs.rename(from_path, to_path) catch {
+                            std.sys.IoError { .. } => fail DocError.Io,
+                        }
+                        "ok moved"
+                    }
+                }
+            }
+        }
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest = line[4..]
+            let at = space_at(rest)
+            let reply = if at < rest.len() { put(root, rest[0..at], rest[at + 1..]) } else { "err command" }
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let rest = line[5..]
+            let at = space_at(rest)
+            let reply = if at < rest.len() { link(root, rest[0..at], rest[at + 1..]) } else { "err command" }
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let rest = line[5..]
+            let at = space_at(rest)
+            let reply = if at < rest.len() { move_entry(root, rest[0..at], rest[at + 1..]) } else { "err command" }
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,98 @@
+/// The contract of the document store: what a document path is, and how one is read and saved.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Up to 4 folders and then the document, joined by `/`, each part a plain name.
+pub fn is_doc_path(s: str) -> bool {
+    if s.is_empty() || s.len() > 329 { return false }
+    let slashes: u64 = 0
+    let part: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '/' {
+            if part == 0 { return false }
+            slashes = slashes + 1
+            if slashes > 4 { return false }
+            part = 0
+        } else {
+            let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+            if !ok { return false }
+            if part == 0 && c == '.' { return false }
+            part = part + 1
+            if part > 64 { return false }
+        }
+    }
+    part > 0
+}
+
+/// A checked path such as `reports/2026/q3.txt`, relative to the store folder.
+pub type DocPath = str where is_doc_path(self)
+
+/// Turn untrusted text into a `DocPath`, or refuse it. A `\` counts as `/`, and one leading `./` is dropped.
+pub fn doc_path(raw: str) -> DocPath fails { DocError } {
+    let s = raw.replace(r#"\"#, "/")
+    let t: str = if s.starts_with("./") { s[2..].clone() } else { s }
+    if !is_doc_path(t) { fail DocError.Refused }
+    DocPath(t)
+}
+
+/// What is at `path` itself, never following a link. `None` if nothing can be seen there.
+fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    try { Option.Some(std.sys.Fs.lstat(path)?.kind) } catch { std.sys.IoError { .. } => Option.None }
+}
+
+/// The folder that holds `path` under `root`. Every folder on the way is checked with `kind_at`,
+/// so a link is refused rather than followed. A folder that does not exist yet is fine.
+fn folder_of(root: str, path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    let names = path.split("/")
+    let folder: str = root.clone()
+    for i in 0..names.len() - 1 {
+        folder = "$folder/${names[i]}"
+        if kind_at(folder) is .Some(.Symlink) { fail DocError.Refused }
+    }
+    folder
+}
+
+/// Read the document at `path` under `root`. A link, or a folder where the document should be, is refused or missing.
+pub fn read_doc(root: str, path: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    folder_of(root, path)?
+    let p: str = path
+    let full = "$root/$p"
+    match kind_at(full) {
+        .None => fail DocError.Missing,
+        .Some(.Dir) => fail DocError.Missing,
+        .Some(.File) => (),
+        .Some(_) => fail DocError.Refused,
+    }
+    std.sys.Fs.read_text(full) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `path` under `root`, creating missing folders and
+/// replacing an older version. A link, or a folder, where the document should be is refused.
+pub fn save_doc(root: str, path: DocPath, text: str) -> () needs { std.sys.Fs } fails { DocError } {
+    let folder = folder_of(root, path)?
+    let p: str = path
+    let full = "$root/$p"
+    match kind_at(full) {
+        .None => (),
+        .Some(.File) => (),
+        .Some(_) => fail DocError.Refused,
+    }
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { .. } => fail DocError.Io }
+    std.sys.write_text(full, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}

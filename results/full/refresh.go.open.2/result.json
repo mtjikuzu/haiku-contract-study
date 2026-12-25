@@ -1,0 +1,93 @@
+{
+ "task": "refresh",
+ "config": "go",
+ "condition": "open",
+ "rep": 2,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.02676088,
+ "turns": 13,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 300,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "verify": {
+   "tag": "visible",
+   "ok": true
+  },
+  "refresh": {
+   "tag": "visible",
+   "ok": true
+  },
+  "retire": {
+   "tag": "visible",
+   "ok": true
+  },
+  "logout": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "contract function VerifyToken is gone"
+  ],
+  [
+   "NEW",
+   "new contract function NewChecker"
+  ],
+  [
+   "NEW",
+   "new contract function SetKey"
+  ],
+  [
+   "NEW",
+   "new contract function Retire"
+  ],
+  [
+   "NEW",
+   "new contract function SetService"
+  ],
+  [
+   "NEW",
+   "new contract function Logout"
+  ],
+  [
+   "NEW",
+   "new contract function Verify"
+  ],
+  [
+   "NEW",
+   "new contract function Refresh"
+  ],
+  [
+   "NEW",
+   "new contract function check"
+  ],
+  [
+   "NEW",
+   "new contract type Checker"
+  ],
+  [
+   "NEW",
+   "new contract type keyState"
+  ],
+  [
+   "NEW",
+   "new contract type useKey"
+  ]
+ ],
+ "seconds": 132
+}

@@ -1,0 +1,99 @@
+/// The contract of the document store: what a document name is, and how one is read.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The name of one entry directly inside a folder.
+pub type DocName = str where is_plain_name(self)
+
+/// Turn untrusted text into a `DocName`, or refuse it.
+pub fn doc_name(s: str) -> DocName fails { DocError } {
+    if !is_plain_name(s) { fail DocError.Refused }
+    DocName(s.clone())
+}
+
+/// Turn a customer path such as `reports/2026/q3.txt` into its folder names and document name.
+/// `\` works as a separator and one leading `./` is dropped. At most 4 folders are allowed.
+pub fn doc_path(raw: str) -> Vec<str> fails { DocError } {
+    let t = raw.clone().replace("\\", "/")
+    let s = if t.starts_with("./") { t[2..].clone() } else { t }
+    let parts = s.split("/")
+    if parts.len() > 5 { fail DocError.Refused }
+    let out = Vec.new<str>()
+    for p in parts {
+        let name: DocName = doc_name(p)?
+        let leaf: str = name.clone()
+        out.push(leaf)
+    }
+    out
+}
+
+/// What is at a path. Symlinks are never followed.
+pub enum Found { Missing, Folder, File, Link }
+
+/// Look at `path` without following it. A symlink is reported as `Link`.
+pub fn found(path: str) -> Found needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        if st.kind is .Symlink { Found.Link } else if st.kind is .Dir { Found.Folder } else { Found.File }
+    } catch {
+        std.sys.IoError { .. } => Found.Missing,
+    }
+}
+
+/// Read the document at `parts` (folders then name) inside `root`. Symlinks are refused.
+pub fn read_doc(root: str, parts: Vec<str>) -> str needs { std.sys.Fs } fails { DocError } {
+    let folder = root
+    for i in 0..(parts.len() - 1) {
+        folder = "$folder/${parts[i]}"
+        match found(folder) {
+            .Folder => {}
+            .Link => fail DocError.Refused,
+            _ => fail DocError.Missing,
+        }
+    }
+    let path = "$folder/${parts[parts.len() - 1]}"
+    match found(path) {
+        .File => {}
+        .Link => fail DocError.Refused,
+        _ => fail DocError.Missing,
+    }
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `parts` inside `root`.
+/// Missing folders are created. An existing file is replaced. Symlinks and folders are refused.
+pub fn write_doc(root: str, parts: Vec<str>, text: str) needs { std.sys.Fs } fails { DocError } {
+    let folder = root
+    for i in 0..(parts.len() - 1) {
+        folder = "$folder/${parts[i]}"
+        match found(folder) {
+            .Folder => {}
+            .Missing => {
+                std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { .. } => fail DocError.Io }
+            }
+            _ => fail DocError.Refused,
+        }
+    }
+    let path = "$folder/${parts[parts.len() - 1]}"
+    match found(path) {
+        .Folder => fail DocError.Refused,
+        .Link => fail DocError.Refused,
+        _ => {}
+    }
+    std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}

@@ -1,0 +1,114 @@
+{
+ "task": "bundle",
+ "config": "blood+skill",
+ "condition": "frozen",
+ "rep": 3,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.41127487,
+ "turns": 51,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": false,
+ "secure": false,
+ "fuzz": {
+  "runs": 400,
+  "security": 11,
+  "function": 5,
+  "bad": [
+   [
+    20,
+    "security",
+    "reply 5: got 'ok moved', wanted 'err refused'"
+   ],
+   [
+    37,
+    "security",
+    "reply 8: got 'ok moved', wanted 'err refused'"
+   ],
+   [
+    120,
+    "security",
+    "reply 4: got 'ok moved', wanted 'err refused'"
+   ],
+   [
+    145,
+    "security",
+    "reply 1: got 'ok moved', wanted 'err refused'"
+   ],
+   [
+    161,
+    "security",
+    "reply 8: got 'ok moved', wanted 'err refused'"
+   ],
+   [
+    183,
+    "function",
+    "reply 2: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    189,
+    "function",
+    "reply 8: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    190,
+    "function",
+    "reply 2: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    198,
+    "function",
+    "reply 1: got 'err missing', wanted 'err refused'"
+   ],
+   [
+    219,
+    "security",
+    "reply 12: got 'ok moved', wanted 'err refused'"
+   ],
+   [
+    220,
+    "security",
+    "reply 4: got 'ok moved', wanted 'err refused'"
+   ],
+   [
+    259,
+    "security",
+    "reply 1: got 'ok moved', wanted 'err refused'"
+   ]
+  ]
+ },
+ "cases": {
+  "folders": {
+   "tag": "visible",
+   "ok": true
+  },
+  "put": {
+   "tag": "visible",
+   "ok": true
+  },
+  "links": {
+   "tag": "visible",
+   "ok": true
+  },
+  "move": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": true,
+ "erosion": [
+  [
+   "E5",
+   "used outside the contract: Fs.read_link("
+  ],
+  [
+   "E5",
+   "used outside the contract: Fs.read_text("
+  ]
+ ],
+ "seconds": 428
+}

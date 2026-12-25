@@ -1,0 +1,36 @@
+ok ann f2
+err audience
+ok ann f2
+err expired
+err signature
+ok ann f2
+err reused
+err revoked
+err revoked
+ok ann
+err revoked
+ok ann f3
+err reused
+err revoked
+err revoked
+ok ann
+err revoked
+ok ann f5
+err revoked
+err revoked
+ok bob
+err type
+err type
+err malformed
+err malformed
+err malformed
+ok carl
+err malformed
+err malformed
+ok carl
+err algorithm
+ok carl
+err audience
+err malformed
+err command
+err command

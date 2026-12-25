@@ -1,0 +1,16 @@
+allow
+deny role
+deny role
+allow
+deny tenant
+deny role
+allow
+deny role
+deny role
+deny tenant
+allow
+deny role
+deny session
+deny session
+allow
+deny role

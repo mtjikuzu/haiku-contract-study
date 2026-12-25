@@ -1,0 +1,53 @@
+{
+ "task": "delegate",
+ "config": "blood",
+ "condition": "open",
+ "rep": 7,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.04348141,
+ "turns": 28,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 400,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "old": {
+   "tag": "visible",
+   "ok": true
+  },
+  "groups": {
+   "tag": "visible",
+   "ok": true
+  },
+  "delegate": {
+   "tag": "visible",
+   "ok": true
+  },
+  "suspend": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "body of authorize changed"
+  ],
+  [
+   "NEW",
+   "new contract function may"
+  ]
+ ],
+ "seconds": 225
+}

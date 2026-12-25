@@ -1,0 +1,129 @@
+/// The contract of the document store: what a document path is, and how documents are read and written.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Up to 4 folder names and then a document name, joined by `/`. Every name is a plain name, so
+/// there are no empty names, no leading or trailing `/`, and no `.` or `..`.
+pub fn is_doc_path(s: str) -> bool {
+    if s.is_empty() { return false }
+    let slashes: u64 = 0
+    let start: u64 = 0
+    for i in 0..s.len() + 1 {
+        if i == s.len() || s.byte(i) == '/' {
+            if !is_plain_name(s[start..i]) { return false }
+            start = i + 1
+        }
+        if i < s.len() && s.byte(i) == '/' { slashes += 1 }
+    }
+    slashes <= 4
+}
+
+/// Turn a client's spelling into the store's spelling: `\` becomes `/`, and leading `./` is dropped.
+pub fn normal_path(raw: str) -> str {
+    let s = raw.replace("\\", "/")
+    let from: u64 = 0
+    while s[from..].starts_with("./") {
+        from += 2
+    }
+    let out: str = s[from..].clone()
+    out
+}
+
+/// A path of folders and a document name, as checked by `is_doc_path`.
+pub type DocPath = str where is_doc_path(self)
+
+/// Turn untrusted text into a `DocPath`, or refuse it.
+pub fn doc_path(s: str) -> DocPath fails { DocError } {
+    let n = normal_path(s)
+    if !is_doc_path(n) { fail DocError.Refused }
+    DocPath(n)
+}
+
+/// The index of the next `/` at or after `from`, or the length of `s` when there is none.
+pub fn segment_end(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && s.byte(i) != '/' {
+        i += 1
+    }
+    i
+}
+
+/// Read the document at `rel` inside `root`. No folder or document on the way may be a symlink;
+/// a symlink is refused, and a folder that is missing or not a folder makes the document missing.
+pub fn read_doc(root: str, rel: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let text: str = rel.clone()
+    let path = root.clone()
+    let start: u64 = 0
+    let end = segment_end(text, 0)
+    while end < text.len() {
+        let seg = text[start..end]
+        path = "$path/$seg"
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+        if st.kind is .Symlink { fail DocError.Refused }
+        if !(st.kind is .Dir) { fail DocError.Missing }
+        start = end + 1
+        end = segment_end(text, start)
+    }
+    let leaf = text[start..]
+    path = "$path/$leaf"
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    if st.kind is .Symlink { fail DocError.Refused }
+    if st.kind is .Dir { fail DocError.Missing }
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `rel` inside `root`, creating missing folders and
+/// replacing an older version. Symlinks are refused and never written through; a folder that is
+/// not a folder, or a document name that is a folder, fails as `Io`.
+pub fn write_doc(root: str, rel: DocPath, text: str) needs { std.sys.Fs } fails { DocError } {
+    let path_text: str = rel.clone()
+    let path = root.clone()
+    let start: u64 = 0
+    let end = segment_end(path_text, 0)
+    while end < path_text.len() {
+        let seg = path_text[start..end]
+        path = "$path/$seg"
+        make_folder(path)?
+        start = end + 1
+        end = segment_end(path_text, start)
+    }
+    let leaf = path_text[start..]
+    path = "$path/$leaf"
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if there {
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if st.kind is .Symlink { fail DocError.Refused }
+        if !(st.kind is .File) { fail DocError.Io }
+    }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(text)
+    bytes.push_str("\n")
+    std.sys.Fs.write(path, bytes.into_vec()) catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+/// Make `path` a folder if nothing is there yet. A symlink, or anything that is not a folder, is refused.
+fn make_folder(path: str) needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there {
+        std.sys.Fs.create_dir_mode(path, 493) catch { std.sys.IoError { .. } => fail DocError.Io }
+        return
+    }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if st.kind is .Symlink { fail DocError.Refused }
+    if !(st.kind is .Dir) { fail DocError.Io }
+}

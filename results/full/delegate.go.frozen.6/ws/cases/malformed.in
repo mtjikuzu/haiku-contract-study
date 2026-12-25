@@ -1,0 +1,9 @@
+user ann acme editor
+doc d acme ann
+session a ann 100
+join p
+delegate 1 ann eve d admin 50
+delegate 1 ann eve d read soon
+revoke
+suspend
+at 5 a write d

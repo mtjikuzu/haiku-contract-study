@@ -1,0 +1,17 @@
+root @ROOT@
+link la lb
+link lb la
+get la
+link self self
+get self
+link c1 c2
+link c2 c3
+link c3 c4
+link c4 c5
+link c5 c6
+link c6 c7
+link c7 c8
+link c8 hello.txt
+get c1
+link d c1
+get d

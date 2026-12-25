@@ -1,0 +1,17 @@
+user sue helpco support
+user ann acme editor
+user vic evil viewer
+doc d acme ann
+doc e evil vic
+session s sue 100
+grant acme 50
+at 49 s read d
+at 50 s read d
+grant acme 80
+at 60 s read d
+grant acme 10
+at 20 s read d
+grant acme 90
+share d sue
+at 60 s write d
+at 60 s read e

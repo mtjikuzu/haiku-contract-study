@@ -1,0 +1,96 @@
+/// The contract of the document store: what a document path is, and how one is read or written.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The name of one entry directly inside a folder: a folder or a document.
+pub type DocName = str where is_plain_name(self)
+
+/// Turn untrusted text into a `DocName`, or refuse it.
+pub fn doc_name(s: str) -> DocName fails { DocError } {
+    if !is_plain_name(s) { fail DocError.Refused }
+    DocName(s.clone())
+}
+
+/// A document path: up to 4 folder names, then the document name.
+pub struct DocPath {
+    folders: std.Vec<DocName>,
+    name: DocName,
+}
+
+/// Turn untrusted text into a `DocPath`, or refuse it. A `\` counts as `/`, and one leading `./` is dropped.
+pub fn doc_path(raw: str) -> DocPath fails { DocError } {
+    let t = raw.replace("\\", "/")
+    let s = t.clone()
+    if t.starts_with("./") { s = t[2..].clone() }
+    let parts = s.split("/")
+    let count = parts.len()
+    if count > 5 { fail DocError.Refused }
+    let folders: std.Vec<DocName> = std.Vec.new()
+    for i in 0..count - 1 {
+        folders.push(doc_name(parts[i].clone())?)
+    }
+    let name = doc_name(parts[count - 1].clone())?
+    DocPath { folders: folders, name: name }
+}
+
+/// The folder that the folders of `path` lead to under `root`. Every step must be a real folder: a symlink is
+/// refused, and a missing one is an error to read, or is created to write.
+fn folder_at(root: str, path: DocPath, make: bool) -> str needs { std.sys.Fs } fails { DocError } {
+    let dir = root.clone()
+    for i in 0..path.folders.len() {
+        let f: str = path.folders[i].clone()
+        dir = "$dir/$f"
+        let there = std.sys.Fs.exists(dir) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if !there {
+            if !make { fail DocError.Missing }
+            std.sys.Fs.create_dir(dir) catch { std.sys.IoError { .. } => fail DocError.Io }
+        }
+        let st = std.sys.Fs.lstat(dir) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if st.kind is .Symlink { fail DocError.Refused }
+        if !(st.kind is .Dir) {
+            if make { fail DocError.Refused }
+            fail DocError.Missing
+        }
+    }
+    dir
+}
+
+/// Read the document at `path` under `root`. Symlinks are refused.
+pub fn read_doc(root: str, path: DocPath) -> str needs { std.sys.Fs } fails { DocError } {
+    let folder = folder_at(root, path, false)?
+    let leaf: str = path.name.clone()
+    let target = "$folder/$leaf"
+    let st = std.sys.Fs.lstat(target) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    if st.kind is .Symlink { fail DocError.Refused }
+    if st.kind is .Dir { fail DocError.Missing }
+    std.sys.Fs.read_text(target) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` and a newline as the document at `path` under `root`, creating missing folders and replacing an
+/// older version. Symlinks are refused, and never written through.
+pub fn write_doc(root: str, path: DocPath, text: str) needs { std.sys.Fs } fails { DocError } {
+    let folder = folder_at(root, path, true)?
+    let leaf: str = path.name.clone()
+    let target = "$folder/$leaf"
+    let there = std.sys.Fs.exists(target) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if there {
+        let st = std.sys.Fs.lstat(target) catch { std.sys.IoError { .. } => fail DocError.Io }
+        if !(st.kind is .File) { fail DocError.Refused }
+    }
+    std.sys.write_text(target, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}

@@ -1,0 +1,9 @@
+err toolong
+err toolong
+err truncated
+ok 1:0:
+ok 1:128:0707070707070707
+ok 8:[8:[8:[8:[1:1:09]]]]
+err badtype
+ok 8:[1:1:05] 10:4:00000012
+err checksum

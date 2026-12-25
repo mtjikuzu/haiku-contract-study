@@ -1,0 +1,8 @@
+root @ROOT@
+move hello.txt a/hi.txt
+get a/hi.txt
+get hello.txt
+move reports a/b/reports
+get a/b/reports/2026/q3.txt
+move a a/b/x
+move nope y

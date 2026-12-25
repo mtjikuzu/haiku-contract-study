@@ -1,0 +1,109 @@
+/// Resolving a path inside the store. Every folder on the way is reached by its real name, so
+/// `..` (pop one name) is the same as `cd -P`, and nothing is ever read through a symlink
+/// that the OS follows: only through the links this code has read and checked itself.
+namespace app
+
+/// Where a walk ended: the folder `dir` (real names below the store root), and the entry
+/// `name` inside it. An empty `name` means the walk ended on `dir` itself, a folder.
+pub struct Pos { dir: Vec<str>, name: str }
+
+/// What `lstat` says about `path` (a link is never followed), or `None` if nothing is there.
+pub fn probe(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { Option.Some(std.sys.Fs.lstat(path)?) } catch {
+        std.sys.IoError { kind: .NotFound | .NotDir, .. } => Option.None,
+        _ => ?,
+    }
+}
+
+/// The host path of entry `name` inside folder `dir` of the store at `root`.
+pub fn phys(root: str, dir: [str], name: str) -> str {
+    let p: str = root.clone()
+    for d in dir {
+        p.push("/")
+        p.push(d)
+    }
+    if !name.is_empty() {
+        p.push("/")
+        p.push(name)
+    }
+    p
+}
+
+/// Whether the folder `to_dir` is the folder `from_dir/from_name` itself or lies inside it.
+pub fn inside(to_dir: [str], from_dir: [str], from_name: str) -> bool {
+    let n = from_dir.len()
+    if to_dir.len() <= n { return false }
+    for i in 0..n {
+        if to_dir[i] != from_dir[i] { return false }
+    }
+    to_dir[n] == from_name
+}
+
+/// How a walk treats the last name. `Parent`: the name is returned as it is, for the caller to
+/// look at. `Create`: as `Parent`, and folders the request names that are missing are made on the
+/// way. `Follow`: a link there is followed too, and the walk ends on a document or on a folder.
+@derive(Copy)
+pub enum WalkMode { Parent, Create, Follow }
+
+/// Walk `names` from the store root, following links to folders.
+///
+/// Every name is looked at with `lstat`. A link is replaced by its text, whose parts are read
+/// from the folder the link is in; each link followed counts against `links`, which is at most
+/// 8 for one command. Folders the request names are created only in `Create` mode, never ones
+/// a link's text leads to.
+pub fn walk(root: str, names: [str], mode: WalkMode, mut links: u64) -> Pos
+    needs { std.sys.Fs } fails { DocError, std.sys.IoError } {
+    let follow_last = mode is .Follow
+    let make = mode is .Create
+    let dir: Vec<str> = Vec.new()
+    let todo: Vec<str> = Vec.new()
+    let fresh: Vec<bool> = Vec.new()
+    let k = names.len()
+    while k > 0 {
+        k = k - 1
+        todo.push(names[k].clone())
+        fresh.push(true)
+    }
+    while !todo.is_empty() {
+        let top = todo.len() - 1
+        let c: str = todo[top].clone()
+        let from_request = fresh[top]
+        todo.truncate(top)
+        fresh.truncate(top)
+        let last = todo.is_empty()
+        if c == ".." {
+            if dir.is_empty() { fail DocError.Refused }
+            dir.truncate(dir.len() - 1)
+        } else if c != "." {
+            if last && !follow_last { return Pos { dir: dir, name: c } }
+            let full = phys(root, dir, c)
+            match probe(full)? {
+                .None => {
+                    if !(make && from_request) { fail DocError.Missing }
+                    std.sys.Fs.make_dir_all(full)?
+                    dir.push(c)
+                }
+                .Some(st) => {
+                    if st.kind is .Symlink {
+                        links = links + 1
+                        if links > 8u64 { fail DocError.Refused }
+                        let parts = link_parts(std.sys.Fs.read_link(full)?)?
+                        let p = parts.len()
+                        while p > 0 {
+                            p = p - 1
+                            todo.push(parts[p].clone())
+                            fresh.push(false)
+                        }
+                    } else if st.kind is .Dir {
+                        dir.push(c)
+                    } else if last && st.kind is .File {
+                        return Pos { dir: dir, name: c }
+                    } else {
+                        fail DocError.Missing
+                    }
+                }
+            }
+        }
+    }
+    Pos { dir: dir, name: "" }
+}

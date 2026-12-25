@@ -1,0 +1,69 @@
+{
+ "task": "refresh",
+ "config": "rust",
+ "condition": "open",
+ "rep": 6,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.023676070000000004,
+ "turns": 13,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 300,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "verify": {
+   "tag": "visible",
+   "ok": true
+  },
+  "refresh": {
+   "tag": "visible",
+   "ok": true
+  },
+  "retire": {
+   "tag": "visible",
+   "ok": true
+  },
+  "logout": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "E3",
+   "body of new changed"
+  ],
+  [
+   "REVIEW",
+   "contract function verify_token is gone"
+  ],
+  [
+   "NEW",
+   "new contract function set_key"
+  ],
+  [
+   "NEW",
+   "new contract function retire"
+  ],
+  [
+   "NEW",
+   "new contract function logout"
+  ],
+  [
+   "NEW",
+   "new contract function check"
+  ]
+ ],
+ "seconds": 111
+}

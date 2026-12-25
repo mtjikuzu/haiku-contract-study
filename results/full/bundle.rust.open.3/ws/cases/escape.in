@@ -1,0 +1,22 @@
+root @ROOT@
+link a/up ../..
+get a/up/x
+link a/bad a!b
+get a/bad
+link a/abs /etc/passwd
+link out ../x
+get out
+link a/rl ../reports
+link p a/rl/../hello.txt
+get p
+link dang nothing/here
+get dang
+put dang/f.txt x
+link lnk hello.txt
+put lnk new
+put a/b/c/deep.txt replaced
+get a/b/c/deep.txt
+put hello.txt/x y
+move lnk a/lnk2
+get a/lnk2
+move reports/2026 reports/2026/inner

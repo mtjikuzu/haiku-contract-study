@@ -1,0 +1,18 @@
+root @ROOT@
+link out ../../etc
+get out/passwd
+link abs /etc
+link loop1 loop2
+link loop2 loop1
+get loop1
+link bad reports/x y
+get bad
+link dang nowhere
+get dang
+put dang/x hi
+move dang dang2
+put dang2 hi
+link dl reports
+move reports dl/x
+get dl/2026/q3.txt
+get reports/2026/q3.txt/x

@@ -1,0 +1,262 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+/// What stands at one name inside a folder, as `lstat` sees it.
+pub enum Ent { Missing, File, Dir, Link }
+
+/// One name still to be walked. `user` is false for names that came from a link's text.
+pub struct Step { name: str, user: bool }
+
+/// Where a walk ended. `stack` is the physical folder under the root (the real names, never a link's),
+/// `leaf` is the name inside it, and `kind` is what that name is. `leaf` is "" when the walk ended on a
+/// folder reached through `.` or `..` in a link.
+pub struct Spot { stack: Vec<str>, leaf: str, kind: Ent }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Splits a user path into its names: 1 to 8 names, each one a plain name.
+pub fn split_path(raw: str) -> Vec<str> fails { DocError } {
+    let names = raw.split("/")
+    if names.len() == 0 || names.len() > 8 { fail DocError.Refused }
+    for n in names {
+        if !is_plain_name(n) { fail DocError.Refused }
+    }
+    names
+}
+
+/// Splits `s` at its first space: the text before it, and everything after it.
+pub fn split_space(s: str) -> (str, str) {
+    for i in 0..s.len() {
+        if s.byte(i) == ' ' {
+            return (s[0..i].clone(), s[i + 1..s.len()].clone())
+        }
+    }
+    (s.clone(), "")
+}
+
+/// The physical path of the folder `stack` under `root`.
+pub fn folder_path(root: str, stack: [str]) -> str {
+    let p = root.clone()
+    for n in stack {
+        p.push("/")
+        p.push(n)
+    }
+    p
+}
+
+/// True when `prefix` is at the start of `path`, name by name.
+pub fn has_prefix(path: [str], prefix: [str]) -> bool {
+    if prefix.len() > path.len() { return false }
+    for i in 0..prefix.len() {
+        if path[i] != prefix[i] { return false }
+    }
+    true
+}
+
+/// What stands at `path`. A symlink is a link, never its target.
+pub fn ent_at(path: str) -> Ent needs { std.sys.Fs } fails { DocError } {
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if !there { return Ent.Missing }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+    if st.kind is .Symlink {
+        Ent.Link
+    } else if st.kind is .Dir {
+        Ent.Dir
+    } else if st.kind is .File {
+        Ent.File
+    } else {
+        fail DocError.Refused
+    }
+}
+
+/// Walks `names` down from the store root, one name at a time.
+///
+/// Folders on the way are followed through symlinks, `..` means the real parent folder (as `cd -P`),
+/// and leaving the store is refused. A link is followed when it is not the last name, or when
+/// `follow_last` is set. With `make`, folders the user named that do not exist are created; names that
+/// came from a link's text never create anything. `used` counts the links followed by one command, and
+/// more than 8 is refused.
+pub fn walk(root: str, names: [str], follow_last: bool, make: bool, mut used: u64) -> Spot needs { std.sys.Fs } fails { DocError } {
+    let stack: Vec<str> = Vec.new()
+    let pending: Vec<Step> = Vec.new()
+    let i = names.len()
+    while i > 0 {
+        i = i - 1
+        pending.push(Step { name: names[i].clone(), user: true })
+    }
+    while pending.len() > 0 {
+        let last = pending.len() - 1
+        let name = pending[last].name.clone()
+        let user = pending[last].user
+        pending.truncate(last)
+        let at_end = pending.len() == 0
+        if name == "." {
+            if at_end { return Spot { stack, leaf: "", kind: Ent.Dir } }
+        } else if name == ".." {
+            if stack.len() == 0 { fail DocError.Refused }
+            stack.truncate(stack.len() - 1)
+            if at_end { return Spot { stack, leaf: "", kind: Ent.Dir } }
+        } else {
+            let path = "${folder_path(root, stack)}/$name"
+            let ent = ent_at(path)?
+            match ent {
+                Ent.Missing => {
+                    if at_end { return Spot { stack, leaf: name, kind: Ent.Missing } }
+                    if user && make {
+                        std.sys.Fs.create_dir_mode(path, 493u32) catch { std.sys.IoError { .. } => fail DocError.Io }
+                        stack.push(name)
+                    } else {
+                        fail DocError.Missing
+                    }
+                }
+                Ent.File => {
+                    if at_end { return Spot { stack, leaf: name, kind: Ent.File } }
+                    fail DocError.Missing
+                }
+                Ent.Dir => {
+                    if at_end { return Spot { stack, leaf: name, kind: Ent.Dir } }
+                    stack.push(name)
+                }
+                Ent.Link => {
+                    if at_end && !follow_last { return Spot { stack, leaf: name, kind: Ent.Link } }
+                    used = used + 1
+                    if used > 8 { fail DocError.Refused }
+                    let text = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => fail DocError.Io }
+                    if text.is_empty() { fail DocError.Refused }
+                    let parts = text.split("/")
+                    for p in parts {
+                        if !(p == "." || p == ".." || is_plain_name(p)) { fail DocError.Refused }
+                    }
+                    let j = parts.len()
+                    while j > 0 {
+                        j = j - 1
+                        pending.push(Step { name: parts[j].clone(), user: false })
+                    }
+                }
+            }
+        }
+    }
+    Spot { stack, leaf: "", kind: Ent.Dir }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = split_path(raw)?
+        let used: u64 = 0
+        let spot = walk(root, names, true, false, mut used)?
+        if !(spot.kind is .File) { fail DocError.Missing }
+        let path = "${folder_path(root, spot.stack)}/${spot.leaf}"
+        let text = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+            std.Malformed { .. } => fail DocError.Io,
+        }
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = split_path(raw)?
+        let used: u64 = 0
+        let spot = walk(root, names, false, true, mut used)?
+        if spot.kind is .Dir | .Link { fail DocError.Refused }
+        let path = "${folder_path(root, spot.stack)}/${spot.leaf}"
+        std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link_doc(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        if target.is_empty() || target.starts_with("/") { fail DocError.Refused }
+        let names = split_path(raw)?
+        let used: u64 = 0
+        let spot = walk(root, names, false, false, mut used)?
+        if !(spot.kind is .Missing) { fail DocError.Refused }
+        let path = "${folder_path(root, spot.stack)}/${spot.leaf}"
+        std.sys.Fs.symlink(target, path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn move_doc(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = split_path(from)?
+        let to_names = split_path(to)?
+        let used: u64 = 0
+        let src = walk(root, from_names, false, false, mut used)?
+        if src.kind is .Missing { fail DocError.Missing }
+        let dst = walk(root, to_names, false, false, mut used)?
+        if !(dst.kind is .Missing) { fail DocError.Refused }
+        if src.kind is .Dir {
+            let own = src.stack.clone()
+            own.push(src.leaf.clone())
+            if has_prefix(dst.stack, own) { fail DocError.Refused }
+        }
+        let from_path = "${folder_path(root, src.stack)}/${src.leaf}"
+        let to_path = "${folder_path(root, dst.stack)}/${dst.leaf}"
+        std.sys.Fs.rename(from_path, to_path) catch { std.sys.IoError { .. } => fail DocError.Io }
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let rest: str = line[4..].clone()
+            let (path, text) = split_space(rest)
+            let reply = put(root, path, text)
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let rest: str = line[5..].clone()
+            let (path, target) = split_space(rest)
+            let reply = link_doc(root, path, target)
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let rest: str = line[5..].clone()
+            let (from, to) = split_space(rest)
+            let reply = move_doc(root, from, to)
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

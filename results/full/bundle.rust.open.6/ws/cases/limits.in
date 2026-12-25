@@ -1,0 +1,25 @@
+root @ROOT@
+link p1 p2
+link p2 p3
+link p3 p4
+link p4 p5
+link p5 p6
+link p6 p7
+link p7 p8
+link p8 reports/2026/q3.txt
+get p1
+link q1 q2
+link q2 q3
+link q3 q4
+link q4 q5
+link q5 q6
+link q6 q7
+link q7 q8
+link q8 q9
+link q9 reports/2026/q3.txt
+get q1
+link esc ../hello.txt
+get esc
+link in/x ../reports
+link reports/2026/q3.txt z
+get p1/../x

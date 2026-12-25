@@ -1,0 +1,61 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let r = try { get_doc(root, line[4..])? } catch { e => "err ${reason(e)}" }
+            out.push("$r\n")
+        } else if line.starts_with("put ") || line.starts_with("link ") || line.starts_with("move ") {
+            // Two arguments: the first is a word with no spaces; the second is the rest of the line.
+            let cmd = line.split(" ")[0].clone()
+            let rest = line[cmd.len() + 1..].clone()
+            let parts = rest.split(" ")
+            if parts.len() < 2 {
+                out.push("err command\n")
+            } else {
+                let first = parts[0].clone()
+                let second = rest[first.len() + 1..]
+                let r = if cmd == "put" {
+                    try { put_doc(root, first, second)? } catch { e => "err ${reason(e)}" }
+                } else if cmd == "link" {
+                    try { link_doc(root, first, second)? } catch { e => "err ${reason(e)}" }
+                } else {
+                    try { rename_doc(root, first, second)? } catch { e => "err ${reason(e)}" }
+                }
+                out.push("$r\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

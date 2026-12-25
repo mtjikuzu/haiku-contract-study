@@ -1,0 +1,77 @@
+/// The contract of the token checker: what a key is, and what a verified token promises.
+namespace app
+
+@derive(Copy) pub enum TokenError { Malformed, Algorithm, Signature, Expired, Early, Unknown, Audience, Type, Reused, Revoked }
+
+/// What a token is for: a short-lived access token, or a refresh token that works once.
+@derive(Copy, Eq) pub enum Kind { Access, Refresh }
+
+/// A signing key: at least 16 bytes.
+pub type Key = str where self.len() >= 16
+
+pub struct Claims { pub sub: str, pub exp: u64, pub iat: u64, pub fam: str, pub kind: Kind, pub id: str }
+
+/// Everything the checker remembers between commands.
+pub struct Store {
+    /// kid -> secret
+    pub keys: Map<str, str>,
+    /// kid -> AT: tokens that key signed with `iat >= AT` are unknown
+    pub retired: Map<str, u64>,
+    /// subject -> NOW of the latest logout: tokens with `iat <= NOW` are revoked
+    pub cutoff: Map<str, u64>,
+    /// families whose refresh token was copied; every token of them is revoked
+    pub revoked_fams: Set<str>,
+    /// refresh tokens already used, as `fam` and `id` together
+    pub used: Set<str>,
+    /// the service we are; tokens must be for it
+    pub service: str,
+}
+
+/// Whether `tag` is the HMAC-SHA256 of `data` under `key`, compared in constant time.
+pub fn mac_ok(key: Key, data: str, tag: Vec<u8>) -> bool
+    requires tag.len() == 32
+{
+    let secret: str = key.clone()
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+/// Check a token `header.payload.tag` at time `now` against the store, for a token of kind `want`.
+/// Whatever it returns has not expired, is of the wanted kind and audience, and is not revoked.
+/// A refresh token's single use is not checked here; the caller does that.
+pub fn verify_token(st: Store, now: u64, token: str, want: Kind) -> Claims fails { TokenError }
+    ensures { c => c.exp > now }
+{
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    if field(header, "alg")? != "HS256" { fail TokenError.Algorithm }
+    let kid = field(header, "kid")?
+    let kind = kind_of(field(payload, "typ")?)?
+    let sub = field(payload, "sub")?
+    let exp = number(field(payload, "exp")?)?
+    let iat = number(field(payload, "iat")?)?
+    let aud = field(payload, "aud")?
+    let fam = field(payload, "fam")?
+    let id = if kind == Kind.Refresh { field(payload, "id")? } else { "" }
+    if iat > exp { fail TokenError.Malformed }
+
+    let .Some(secret) = st.keys.lookup(kid) else { fail TokenError.Unknown }
+    match st.retired.lookup(kid) {
+        .Some(at) => { if iat >= at { fail TokenError.Unknown } }
+        .None => {}
+    }
+    if tag.len() != 32 { fail TokenError.Signature }
+    if !mac_ok(Key(secret), "${parts[0]}.${parts[1]}", tag) { fail TokenError.Signature }
+
+    if exp <= now { fail TokenError.Expired }
+    if kind != want { fail TokenError.Type }
+    if aud != st.service { fail TokenError.Audience }
+    match st.cutoff.lookup(sub) {
+        .Some(cut) => { if iat <= cut { fail TokenError.Revoked } }
+        .None => {}
+    }
+    if st.revoked_fams.contains(fam) { fail TokenError.Revoked }
+    Claims { sub, exp, iat, fam, kind, id }
+}

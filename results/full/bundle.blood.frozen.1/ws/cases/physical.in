@@ -1,0 +1,38 @@
+root @ROOT@
+link lnk reports/2026
+link up lnk/..
+get up/2026/q3.txt
+get up/q3.txt
+get up
+get lnk
+link back ../hello.txt
+get back
+link xx lnk/../../hello.txt
+get xx
+link xy lnk/../../../hello.txt
+get xy
+link self .
+get self/hello.txt
+put lnk/new.txt via lnk
+get reports/2026/new.txt
+put up/2026/z/y.txt deep
+get reports/2026/z/y.txt
+put self/top.txt at top
+get top.txt
+link c8 hello.txt
+link c7 c8
+link c6 c7
+link c5 c6
+link c4 c5
+link c3 c4
+link c2 c3
+link c1 c2
+link c0 c1
+get c1
+get c0
+link loopa loopb
+link loopb loopa
+get loopa
+put loopa/x y
+link nowhere2 gone/there
+put nowhere2/x y

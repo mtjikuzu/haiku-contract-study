@@ -1,0 +1,151 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// What sits at a path on disk. A symbolic link is never followed.
+enum Slot { Nothing, Folder, File, Link, Other }
+
+/// Look at `path` itself. Nothing there, or a parent that is not a folder, is `Nothing`.
+fn slot_at(path: str) -> Slot needs { std.sys.Fs } fails { DocError } {
+    try {
+        let st = std.sys.Fs.lstat(path)?
+        match st.kind {
+            .Symlink => Slot.Link,
+            .Dir => Slot.Folder,
+            .File => Slot.File,
+            _ => Slot.Other,
+        }
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Slot.Nothing,
+        std.sys.IoError { kind: std.sys.IoKind.NotDir, .. } => Slot.Nothing,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}
+
+/// Split a customer path into its folders and its document name, last. A `\` counts as `/`,
+/// and one leading `./` is dropped. Up to 4 folders. Every part must be a plain name, so
+/// `..`, `.`, empty parts and absolute paths are refused.
+fn split_path(raw: str) -> Vec<str> fails { DocError } {
+    let s = raw.replace("\\", "/").clone()
+    let s = if s.starts_with("./") { s[2..].clone() } else { s }
+    let parts = s.split("/")
+    if parts.len() > 5 { fail DocError.Refused }
+    for i in 0..parts.len() {
+        if !is_plain_name(parts[i]) { fail DocError.Refused }
+    }
+    parts
+}
+
+/// The folder that holds the document, under `root`. Every folder step must already exist
+/// and be a real folder: a symbolic link is refused, anything else missing is `Missing`.
+fn existing_folder(root: str, parts: Vec<str>) -> str needs { std.sys.Fs } fails { DocError } {
+    let dir = root.clone()
+    for i in 0..parts.len() - 1 {
+        dir = "$dir/${parts[i]}"
+        match slot_at(dir)? {
+            .Folder => {}
+            .Link => fail DocError.Refused,
+            _ => fail DocError.Missing,
+        }
+    }
+    dir
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = split_path(raw)?
+        let folder = existing_folder(root, parts.clone())?
+        let text = read_doc(folder, doc_name(parts[parts.len() - 1].clone())?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Save `text` plus a newline as the document at `raw`, making any missing folders and
+/// replacing an older version. Symbolic links are refused at every level, never followed.
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = split_path(raw)?
+        let dir = root.clone()
+        for i in 0..parts.len() - 1 {
+            dir = "$dir/${parts[i]}"
+            match slot_at(dir)? {
+                .Folder => {}
+                .Nothing => {
+                    std.sys.Fs.create_dir_mode(dir, 493) catch {
+                        std.sys.IoError { .. } => fail DocError.Io,
+                    }
+                }
+                .Link => fail DocError.Refused,
+                _ => fail DocError.Io,
+            }
+        }
+        let target = "$dir/${parts[parts.len() - 1]}"
+        match slot_at(target)? {
+            .Nothing => {}
+            .File => {}
+            .Link => fail DocError.Refused,
+            _ => fail DocError.Io,
+        }
+        std.sys.write_text(target, "$text\n") catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The arguments of `put`: `PATH TEXT`. The path ends at the first space, and TEXT is
+/// everything after it, spaces included. A line with no space has no TEXT.
+fn put_args(root: str, args: str) -> str needs { std.sys.Fs } {
+    try {
+        let pair = std.text.split_once(args, " ")?
+        put(root, pair.before, pair.after)
+    } catch {
+        std.NotFound { .. } => "err command",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = put_args(root, line[4..])
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

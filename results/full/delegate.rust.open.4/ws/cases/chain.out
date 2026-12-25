@@ -1,0 +1,6 @@
+deny tenant
+deny session
+allow
+deny session
+deny tenant
+deny tenant

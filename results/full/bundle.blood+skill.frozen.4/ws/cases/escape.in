@@ -1,0 +1,24 @@
+root @ROOT@
+link abs /etc/passwd
+link esc ../../etc
+get esc/passwd
+link back ../x/../hello.txt
+get back
+link p a/b/c
+link l1 p/../hello.txt
+get l1
+link cyc1 cyc2
+link cyc2 cyc1
+get cyc1
+link bad ok/..x
+get bad
+link trail reports/
+get trail
+link selfup ..
+get selfup
+link lk a/b/c
+move a lk/zz
+move nope a/b/x/zz
+move nope .x
+put cyc1 x
+get reports

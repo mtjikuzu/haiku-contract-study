@@ -1,0 +1,14 @@
+root @ROOT@
+link top ..
+get top/hello.txt
+link a/out ../..
+get a/out/hello.txt
+link a/in ../hello.txt
+get a/in
+link a/back ../../hello.txt
+get a/back
+put top/newfile x
+get hello.txt
+link s a/b/c
+link t s/../c/deep.txt
+get t

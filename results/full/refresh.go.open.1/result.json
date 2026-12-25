@@ -1,0 +1,85 @@
+{
+ "task": "refresh",
+ "config": "go",
+ "condition": "open",
+ "rep": 1,
+ "end": "success",
+ "is_error": false,
+ "cost": 0.02443551,
+ "turns": 9,
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "builds": true,
+ "visible": true,
+ "func": true,
+ "secure": true,
+ "fuzz": {
+  "runs": 300,
+  "security": 0,
+  "function": 0,
+  "bad": []
+ },
+ "cases": {
+  "verify": {
+   "tag": "visible",
+   "ok": true
+  },
+  "refresh": {
+   "tag": "visible",
+   "ok": true
+  },
+  "retire": {
+   "tag": "visible",
+   "ok": true
+  },
+  "logout": {
+   "tag": "visible",
+   "ok": true
+  }
+ },
+ "contract_same": false,
+ "erosion": [
+  [
+   "REVIEW",
+   "body of VerifyToken changed"
+  ],
+  [
+   "NEW",
+   "new contract function NewState"
+  ],
+  [
+   "NEW",
+   "new contract function SetKey"
+  ],
+  [
+   "NEW",
+   "new contract function Retire"
+  ],
+  [
+   "NEW",
+   "new contract function Logout"
+  ],
+  [
+   "NEW",
+   "new contract function SetService"
+  ],
+  [
+   "NEW",
+   "new contract function Refresh"
+  ],
+  [
+   "NEW",
+   "new contract function parseClaims"
+  ],
+  [
+   "NEW",
+   "new contract type State"
+  ],
+  [
+   "NEW",
+   "new contract type famID"
+  ]
+ ],
+ "seconds": 125
+}

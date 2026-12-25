@@ -1,0 +1,33 @@
+join g late
+join k2 g
+join g k2
+join g kx
+join kx cz
+delegate 1 ann g d write 100
+session s1 late 100
+session s2 cz 100
+session s3 dan 100
+user ann acme editor
+doc d acme ann
+group g acme
+group k2 acme
+group kx evil
+user late acme viewer
+user cz evil viewer
+user dan acme viewer
+at 5 s1 write d
+at 5 s2 read d
+at 5 s3 read d
+at 5 s3 write d
+delegate 2 late cz d read 100
+at 5 s2 read d
+suspend late
+at 5 s1 read d
+at 5 s2 read d
+resume late
+at 5 s2 read d
+revoke 1
+at 5 s1 write d
+suspend late
+user late acme admin
+at 5 s1 read d

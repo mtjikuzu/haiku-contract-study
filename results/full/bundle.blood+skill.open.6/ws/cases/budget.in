@@ -1,0 +1,14 @@
+root @ROOT@
+link n1 n2
+link n2 n3
+link n3 n4
+link n4 n5
+link n5 reports
+link t1 t2
+link t2 t3
+link t3 t4
+link t4 .
+move n1/2026/q3.txt t1/moved.txt
+move n2/2026/q3.txt t1/moved.txt
+get moved.txt
+get reports/2026/q3.txt

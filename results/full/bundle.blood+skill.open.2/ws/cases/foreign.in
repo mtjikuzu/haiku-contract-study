@@ -1,0 +1,23 @@
+root @ROOT@
+link escape ../..
+link loop1 loop2
+link loop2 loop1
+link dangling nowhere.txt
+link odd a b
+link dots reports/./2026/../2026
+link nested a/b/c/../../..
+link trailing reports/
+link dbl a//b
+link abs-ish /etc
+get escape/hello.txt
+get dbl
+get loop1
+get loop2/x
+get dangling
+put dangling/x y
+put dangling z
+get dots/q3.txt
+get nested/hello.txt
+get trailing/q3.txt
+get odd
+get dots

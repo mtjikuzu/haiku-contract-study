@@ -1,0 +1,184 @@
+/// The parser's command loop: one hex message per stdin line, one reply per stdout line.
+namespace app
+
+/// All packed groups in one message may unpack to this many bytes in total.
+pub const MAX_UNPACKED: u64 = 65536
+
+/// Groups may sit inside each other this many levels deep.
+pub const MAX_DEPTH: u64 = 4
+
+/// The unpacked bytes the packed groups of one message have stated so far.
+pub struct Budget { pub unpacked: u64 }
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: ParseError) -> str {
+    match e {
+        .Truncated => "truncated",
+        .TooLong => "toolong",
+        .BadType => "badtype",
+        .Packed => "packed",
+        .TooBig => "toobig",
+        .Checksum => "checksum",
+    }
+}
+
+/// A length at `at`, which must lie before `end`. One byte below 128 is the length itself. Otherwise
+/// the low 7 bits count the bytes (1 to 4) that hold the length, most significant first.
+/// Returns the length and the index just after it.
+pub fn read_len(buf: [u8], at: u64, end: u64) -> (u64, u64) fails { ParseError } {
+    if at >= end { fail ParseError.Truncated }
+    let first = buf[at]
+    if first < 128 { return (first.to_u64(), at + 1) }
+    let n = (first & 127).to_u64()
+    if n < 1 || n > 4 { fail ParseError.TooLong }
+    if at + 1 + n > end { fail ParseError.Truncated }
+    let len: u64 = 0
+    for i in 0..n {
+        len = len * 256 + buf[at + 1 + i].to_u64()
+    }
+    (len, at + 1 + n)
+}
+
+/// A base-128 number at `at`: 7 bits per byte, lowest first, the top bit set on every byte but the
+/// last, at most 4 bytes. Returns the number and the index just after it.
+pub fn read_base128(buf: [u8], at: u64, end: u64) -> (u64, u64) fails { ParseError } {
+    let v: u64 = 0
+    let scale: u64 = 1
+    let i = at
+    let n: u64 = 0
+    while n < 4 {
+        if i >= end { fail ParseError.Packed }
+        let c = buf[i]
+        v += (c & 127).to_u64() * scale
+        scale = scale * 128
+        i += 1
+        n += 1
+        if c < 128 { return (v, i) }
+    }
+    fail ParseError.Packed
+}
+
+/// Unpacks the blocks in buf[at..end] into exactly `size` bytes.
+pub fn unpack(buf: [u8], at: u64, end: u64, size: u64) -> Vec<u8> fails { ParseError } {
+    let out: Vec<u8> = []
+    let i = at
+    while i < end {
+        let c = buf[i]
+        i += 1
+        if c < 128 {
+            let n = c.to_u64() + 1
+            if i + n > end || out.len() + n > size { fail ParseError.Packed }
+            for k in 0..n {
+                out.push(buf[i + k])
+            }
+            i += n
+        } else {
+            let n = (c & 127).to_u64() + 3
+            let (d, next) = read_base128(buf, i, end)?
+            i = next
+            if d == 0 || d > out.len() || out.len() + n > size { fail ParseError.Packed }
+            for _ in 0..n {
+                let b = out[out.len() - d]
+                out.push(b)
+            }
+        }
+    }
+    if out.len() != size { fail ParseError.Packed }
+    out
+}
+
+/// A row of fields in buf[start..end]. `depth` is how many groups the row sits in. Returns the
+/// fields as text, separated by single spaces.
+pub fn row(buf: [u8], start: u64, end: u64, depth: u64, mut b: Budget) -> str fails { ParseError } {
+    let out = ""
+    let sum: u64 = 0
+    let at = start
+    while at < end {
+        let kind = buf[at]
+        if kind == 0 || kind > 10 { fail ParseError.BadType }
+        let (len, vstart) = read_len(buf, at + 1, end)?
+        let limit: u64 = if kind == 7 { 4096 } else { 1024 }
+        if len > limit { fail ParseError.TooLong }
+        let vend = vstart + len
+        if vend > end { fail ParseError.Truncated }
+        let text = if kind == 8 {
+            if depth >= MAX_DEPTH { fail ParseError.BadType }
+            let inner = row(buf, vstart, vend, depth + 1, mut b)?
+            "8:[${inner}]"
+        } else if kind == 9 {
+            if depth >= MAX_DEPTH { fail ParseError.BadType }
+            let (size, bstart) = read_base128(buf, vstart, vend)?
+            b.unpacked += size
+            if b.unpacked > MAX_UNPACKED { fail ParseError.TooBig }
+            let unpacked = unpack(buf, bstart, vend, size)?
+            let inner = row(unpacked.view_of(), 0, size, depth + 1, mut b)?
+            "9:[${inner}]"
+        } else {
+            if kind == 10 {
+                if len != 4 { fail ParseError.Checksum }
+                let want: u64 = 0
+                for k in 0..4 {
+                    want = want * 256 + buf[vstart + k].to_u64()
+                }
+                if sum % 4294967296 != want { fail ParseError.Checksum }
+            }
+            let head: u64 = if len < 8 { len } else { 8 }
+            "${kind}:${len}:${hex(read_bytes(buf, vstart, FieldLen(head)))}"
+        }
+        for i in at..vend {
+            sum += buf[i].to_u64()
+        }
+        if !out.is_empty() { out.push(" ") }
+        out.push(text)
+        at = vend
+    }
+    out
+}
+
+/// A message is a row of fields: one type byte, one length byte, then the value.
+pub fn parse(buf: [u8]) -> str fails { ParseError } {
+    row(buf, 0, buf.len(), 0, mut Budget { unpacked: 0 })?
+}
+
+pub fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        out.push_byte(digits.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(digits.byte((bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn reply(line: str) -> str {
+    try {
+        let bytes = std.text.from_hex(line)?
+        let body = parse(bytes)?
+        if body.is_empty() { "ok" } else { "ok ${body}" }
+    } catch {
+        std.Malformed { .. } => "err hex",
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let out = std.bytes.Bytes.new()
+        for line in stdin_text()?.lines() {
+            if !line.is_empty() {
+                out.push_str(reply(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

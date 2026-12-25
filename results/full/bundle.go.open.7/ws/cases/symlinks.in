@@ -1,0 +1,23 @@
+root @ROOT@
+link p a/b/c
+link q p/..
+get q/c/deep.txt
+link d reports
+get d
+put d/2027/z.txt zed
+get reports/2027/z.txt
+put d/2027/z.txt again
+get reports/2027/z.txt
+link l hello.txt
+put l new
+move l l2
+get l2
+get l2/x
+link ad a/b
+move a ad/x
+move reports/2027 d/y
+get d/y/z.txt
+move d/y/z.txt zz
+move zz d
+move nosuch l2
+move hello.txt hello.txt

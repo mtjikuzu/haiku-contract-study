@@ -1,0 +1,35 @@
+user ann acme editor
+doc d acme ann
+delegate 1 ann grp d write 99
+join grp bob
+user bob acme viewer
+session b bob 100
+at 5 b write d
+group grp acme
+at 5 b write d
+user eve evil viewer
+session e eve 100
+delegate 2 bob eve d read 99
+at 5 e read d
+at 5 e write d
+delegate 3 bob eve d write 99
+at 5 e write d
+suspend bob
+at 5 e read d
+resume bob
+at 5 e read d
+delegate 4 cat eve d read 99
+user cat acme viewer
+session c cat 100
+at 5 e read d
+at 5 e write d
+leave grp bob
+at 5 b write d
+group ev evil
+join ev eve
+join grp ev
+delegate 5 ann ev d write 99
+at 5 e write d
+user eve acme viewer
+at 5 e write d
+at 5 e read d

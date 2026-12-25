@@ -1,0 +1,15 @@
+root @ROOT@
+link lnk reports/2026
+move reports reports/2026/inner
+move reports lnk/inner
+move lnk lnk2
+get lnk2/q3.txt
+move nope hello.txt
+move hello.txt reports
+move hello.txt nodir/x
+move lnk2/q3.txt hello3.txt
+get hello3.txt
+move a/b/c shared
+get shared/deep.txt
+move shared shared
+move a/b/c/x a/y

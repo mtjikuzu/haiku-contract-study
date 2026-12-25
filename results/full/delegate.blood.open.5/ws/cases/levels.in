@@ -1,0 +1,13 @@
+user a acme editor
+user x evil viewer
+doc d acme a
+session sa a 100
+session sx x 100
+delegate 1 a x d read 50
+at 5 sx read d
+at 5 sx write d
+delegate 1 a x d reads 50
+revoke 9
+at 5 sx read d
+revoke 1
+at 5 sx read d

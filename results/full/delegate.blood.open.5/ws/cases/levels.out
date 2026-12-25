@@ -1,0 +1,5 @@
+allow
+deny tenant
+err command
+allow
+deny tenant

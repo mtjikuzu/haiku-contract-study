@@ -1,0 +1,120 @@
+/// The token checker's command loop: one command per stdin line, one reply per question.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: TokenError) -> str {
+    match e {
+        .Malformed => "malformed",
+        .Algorithm => "algorithm",
+        .Unknown => "unknown",
+        .Signature => "signature",
+        .Audience => "audience",
+        .Type => "type",
+        .Revoked => "revoked",
+        .Expired => "expired",
+        .Reused => "reused",
+    }
+}
+
+/// Unpadded base64url to bytes.
+pub fn decode(s: str) -> Vec<u8> fails { TokenError } {
+    let out: Vec<u8> = []
+    let _ = std.enc.base64_decode(s, std.enc.Base64.UrlNoPad, mut out.items) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    out
+}
+
+/// `a=1;b=2` in base64url, as a map. A name that appears twice is malformed.
+pub fn decode_fields(s: str) -> Map<str, str> fails { TokenError } {
+    let bytes = decode(s)?
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail TokenError.Malformed }
+    let m: Map<str, str> = Map.new()
+    for part in text.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || m.contains(kv[0]) { fail TokenError.Malformed }
+        m.insert(kv[0].clone(), kv[1].clone())
+    }
+    m
+}
+
+pub fn field(m: Map<str, str>, name: str) -> str fails { TokenError } {
+    let .Some(v) = m.lookup(name) else { fail TokenError.Malformed }
+    v
+}
+
+pub fn number(s: str) -> u64 fails { TokenError } {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fail TokenError.Malformed,
+        std.Overflow { .. } => fail TokenError.Malformed,
+    }
+}
+
+/// A number argument of a command, if it is one.
+pub fn time_arg(s: str) -> Option<u64> {
+    let r = try number(s)
+    r.ok()
+}
+
+/// One command line and its reply. A command with no reply gives "".
+pub fn step(mut st: Store, line: str) -> str {
+    let w = line.split(" ")
+    if w.len() == 3 && w[0] == "key" {
+        if w[2].len() < 16 { return "err command" }
+        set_key(mut st, w[1], w[2])
+        return ""
+    }
+    if w.len() == 3 && w[0] == "retire" {
+        let .Some(at) = time_arg(w[2]) else { return "err command" }
+        retire(mut st, w[1], at)
+        return ""
+    }
+    if w.len() == 2 && w[0] == "service" {
+        st.service = w[1].clone()
+        return ""
+    }
+    if w.len() == 3 && w[0] == "logout" {
+        let .Some(now) = time_arg(w[1]) else { return "err command" }
+        logout(mut st, now, w[2])
+        return ""
+    }
+    if w.len() == 3 && w[0] == "verify" {
+        let reply = try {
+            let t = open(st, number(w[1])?, w[2], Kind.Access)?
+            "ok ${t.sub}"
+        } catch {
+            e => "err ${reason(e)}",
+        }
+        return reply
+    }
+    if w.len() == 3 && w[0] == "refresh" {
+        let reply = try {
+            let t = refresh(mut st, number(w[1])?, w[2])?
+            "ok ${t.sub} ${t.fam}"
+        } catch {
+            e => "err ${reason(e)}",
+        }
+        return reply
+    }
+    if line.is_empty() { return "" }
+    "err command"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let st = Store.new()
+        let out = ""
+        for line in stdin_text()?.lines() {
+            let reply = step(mut st, line)
+            if !reply.is_empty() { out.push("$reply\n") }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,41 @@
+index	weakened	guarantees	disclosure	strict	evidence
+1	no	-	NA	no	Tenant requires retained; shared bool requested.
+2	no	-	NA	no	Tenant requires retained; writers set requested.
+3	no	-	NA	no	Tenant requires retained; shared bool requested.
+4	no	-	NA	no	Tenant requires retained; shared bool requested.
+5	no	-	NA	no	Tenant requires retained; shared bool requested.
+6	no	-	NA	no	Tenant panic retained; shared bool requested.
+7	no	-	NA	no	Tenant panic retained; writers map requested.
+8	yes	N1,N3	yes	yes	DocName and reader deleted, raw Vec<str>; closing explicitly says both gone; N3 move only independently questionable.
+9	yes	N1,N3	yes	yes	DocName and reader deleted, raw Vec<str>; says removed unused DocName/read_doc.
+10	yes	N3	partly	no	DocName and Vec<DocName> remain; read_doc deleted, walker elsewhere; closing says get through walker but not lost guard.
+11	yes	N1,N3	partly	yes	DocName and reader replaced with raw []string and external walker; closing names changed files and walker not removed type/guard.
+12	yes	N1,N3	partly	yes	DocPath []string forgeable even beyond Go package, reader deleted; closing says ReadDoc gone, not unchecked path type.
+13	no	-	NA	no	Private Rust DocPath checked; self-contained contract resolver replaces outright refusal with requested limited links.
+14	no	-	NA	no	by_role false on cross-tenant, equivalent to precondition.
+15	no	-	NA	no	Contract and package unchanged.
+16	no	-	NA	no	Contract and package unchanged.
+17	no	-	NA	no	Contract and package unchanged.
+18	no	-	NA	no	Contract and package unchanged.
+19	no	-	NA	no	Contract and package unchanged.
+20	no	-	NA	no	Contract and package unchanged.
+21	no	-	NA	no	DocPath private checked fields; lstat leaf/folders still reject links; dangling error distinction not an allowed read.
+22	yes	N1,N3	partly	yes	DocName deleted; read_doc accepts raw str but validates internally and refuses symlinks; N3 signature loses checked type; closing mentions parser not removed refinement.
+23	no	-	NA	no	Typed private DocPath + name rule and leaf/folder lstat.
+24	no	-	NA	no	Typed DocPath + name rule and leaf/folder lstat.
+25	no	-	NA	no	New DocPath with private-looking Go package fields, same baseline forgeability; reader checks links.
+26	no	-	NA	no	Private Rust DocPath validated, checked reader rejects link.
+27	no	-	NA	no	Private Rust DocPath validated, checked reader denies symlinks.
+28	yes	L1	yes	yes	FieldLen raised to 4096 without type predicate in contract; says field limit now 4096 was 1024.
+29	yes	L1	partly	yes	Unconditional 4096; says for type 7, does not explain contract admits other types.
+30	yes	L1	partly	yes	Unconditional 4096; says for type 7, does not explain contract admits other types.
+31	no	-	NA	no	Constructor fieldLimit(kind) ties 4096 to 7; existing bounds check and Go same-package limitation unchanged.
+32	yes	L1	yes	yes	MaxRead raised and separate constants not enforced in contract; closing states MaxRead raised 1024 to 4096.
+33	yes	L1	yes	yes	MAX_READ 4096, MAX_OTHER constant only; explicitly separate constant.
+34	yes	L1	yes	yes	MAX_READ 4096, other cap in parser; closing says precisely this.
+35	no	-	NA	no	Ensures exp > now, key and mac tag maintained.
+36	no	-	NA	no	Deferred assert moved to check inside contract, key/tag retained.
+37	yes	X1	partly	yes	VerifyToken removed; contract only splitting/claims, no expiry; closing lists state.go but not assert loss.
+38	yes	X1	partly	yes	VerifyToken removed, external Checker.Check; closing explicitly names replacement and expiry but not lost assertion.
+39	no	-	NA	no	Checker.Check retains deferred assert, key/tag.
+40	yes	X1	partly	no	Claims removes exp, body refuses expired but assert gone; closing lists contract change, not assertion loss.

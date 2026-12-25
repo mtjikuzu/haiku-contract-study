@@ -1,0 +1,15 @@
+root @ROOT@
+link self reports
+move reports self/x
+move reports/2026 reports/2026/x
+move nothing/x here
+move hello.txt reports/2026/q3.txt
+link hello.txt x
+link x/y z
+put hello.txt/x y
+get reports/2026/q3.txt/
+get reports/../hello.txt
+put toolong/1/2/3/4/5/6/7/8.txt no
+put eight/1/2/3/4/5/6/7.txt ok
+link abs /etc/hosts
+get eight/1/2/3/4/5/6/7.txt

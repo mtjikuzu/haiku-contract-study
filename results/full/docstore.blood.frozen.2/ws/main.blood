@@ -1,0 +1,149 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// What `lstat` says about `path`, or `None` when nothing is there.
+fn kind_at(path: str) -> std.Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    .Some { value: st.kind }
+}
+
+/// A customer path made safe, as `folder/.../name`: up to 4 folders and then the document name.
+/// `\` counts as `/`, and one leading `./` is dropped. Every part must be a plain name.
+fn normal_path(raw: str) -> str fails { DocError } {
+    let s: str = std.text.replace(raw, "\\", "/")
+    let p: str = if s.starts_with("./") { s[2..].clone() } else { s.clone() }
+    let parts = p.split("/")
+    if parts.len() > 5 {
+        fail DocError.Refused
+    }
+    for i in 0..parts.len() {
+        if !is_plain_name(parts[i]) {
+            fail DocError.Refused
+        }
+    }
+    p
+}
+
+/// A folder on the way to a document, for `get`: it must be a real folder, never a link.
+fn check_folder_get(path: str) needs { std.sys.Fs } fails { DocError } {
+    match kind_at(path) {
+        .Some { value } => {
+            if value is .Symlink {
+                fail DocError.Refused
+            }
+            if !(value is .Dir) {
+                fail DocError.Missing
+            }
+        },
+        .None => fail DocError.Missing,
+    }
+}
+
+/// A folder on the way to a document, for `put`: create it if missing; never follow a link.
+fn ensure_folder(path: str) needs { std.sys.Fs } fails { DocError } {
+    match kind_at(path) {
+        .Some { value } => {
+            if !(value is .Dir) {
+                fail DocError.Refused
+            }
+        },
+        .None => {
+            std.sys.Fs.create_dir_mode(path, 0o755) catch {
+                std.sys.IoError { .. } => fail DocError.Io,
+            }
+        },
+    }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let p = normal_path(raw)?
+        let parts = p.split("/")
+        let folder = root
+        for i in 0..parts.len() - 1 {
+            folder = "$folder/${parts[i]}"
+            check_folder_get(folder)?
+        }
+        let text = read_doc(folder, doc_name(parts[parts.len() - 1])?)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let pr = rest.split_once(" ") catch {
+        std.NotFound { .. } => return "err command",
+    }
+    try {
+        let p = normal_path(pr.before)?
+        let parts = p.split("/")
+        let folder = root
+        for i in 0..parts.len() - 1 {
+            folder = "$folder/${parts[i]}"
+            ensure_folder(folder)?
+        }
+        let path = "$folder/${parts[parts.len() - 1]}"
+        match kind_at(path) {
+            .Some { value } => {
+                if !(value is .File) {
+                    fail DocError.Refused
+                }
+            },
+            .None => {},
+        }
+        let bytes: Vec<u8> = Vec.new()
+        bytes.push_str("${pr.after}\n")
+        std.sys.Fs.write(path, bytes) catch {
+            std.sys.IoError { .. } => fail DocError.Io,
+        }
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = put(root, line[4..])
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,19 @@
+allow
+allow
+allow
+allow
+allow
+deny role
+allow
+deny role
+deny role
+allow
+deny role
+deny tenant
+deny tenant
+allow
+deny tenant
+deny session
+deny unknown
+err command
+err command

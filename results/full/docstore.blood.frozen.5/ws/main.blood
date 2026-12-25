@@ -1,0 +1,132 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// Turn `\` into `/` (old Windows clients), and drop one leading `./`.
+pub fn clean_path(raw: str) -> str {
+    let p = raw.replace("\\", "/")
+    if p.starts_with("./") { return p[2..].clone() }
+    p
+}
+
+/// The folder names and the document name of a client path, last one last.
+/// At most 4 folders. Every part must be a plain name, or the path is refused.
+pub fn path_parts(raw: str) -> std.Vec<str> fails { DocError } {
+    let parts = clean_path(raw).split("/")
+    if parts.len() > 5 { fail DocError.Refused }
+    for i in 0..parts.len() {
+        let _checked = doc_name(parts[i].clone())?
+    }
+    parts
+}
+
+/// What is at `path`, without following a link: "none", "dir", "file", "link" or "other".
+pub fn kind_at(path: str) -> str needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return "none" }
+    match st.kind {
+        .Dir => "dir",
+        .File => "file",
+        .Symlink => "link",
+        .Other => "other",
+    }
+}
+
+/// The folder that holds the document, walking down from `root` one folder at a time.
+/// A link on the way is refused and never followed. With `make`, missing folders are created.
+pub fn folder_of(root: str, parts: std.Vec<str>, make: bool) -> str needs { std.sys.Fs } fails { DocError } {
+    let path = root.clone()
+    for i in 0..parts.len() - 1 {
+        path = "$path/${parts[i].clone()}"
+        if make { std.sys.Fs.create_dir(path) catch { std.sys.IoError { .. } => {} } }
+        let kind = kind_at(path)
+        if kind == "link" { fail DocError.Refused }
+        if kind != "dir" {
+            if !make { fail DocError.Missing }
+            if kind == "none" { fail DocError.Io }
+            fail DocError.Refused
+        }
+    }
+    path
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = path_parts(raw)?
+        let folder = folder_of(root, parts, false)?
+        let leaf = doc_name(parts[parts.len() - 1].clone())?
+        let text = read_doc(folder, leaf)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Write `text` and a newline as the document `name` in `folder`, replacing an older file.
+/// A link or a folder at that name is refused.
+fn save_doc(folder: str, name: DocName, text: str) needs { std.sys.Fs } fails { DocError } {
+    let leaf: str = name.clone()
+    let path = "$folder/$leaf"
+    let kind = kind_at(path)
+    if kind != "none" && kind != "file" { fail DocError.Refused }
+    std.sys.write_text(path, "$text\n") catch { std.sys.IoError { .. } => fail DocError.Io }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let parts = path_parts(raw)?
+        let folder = folder_of(root, parts, true)?
+        let leaf = doc_name(parts[parts.len() - 1].clone())?
+        save_doc(folder, leaf, text)?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// The rest of a `put` line: `PATH TEXT`. The path ends at the first space.
+pub fn put_line(root: str, rest: str) -> str needs { std.sys.Fs } {
+    let at = std.text.find(rest, " ") catch { std.NotFound { .. } => return "err command" }
+    put(root, rest[0..at], rest[at + 1..])
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let reply = put_line(root, line[4..])
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

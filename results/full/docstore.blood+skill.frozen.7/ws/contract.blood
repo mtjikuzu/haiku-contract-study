@@ -1,0 +1,37 @@
+/// The contract of the document store: what a document name is, and how one is read.
+namespace app
+
+pub enum DocError { Missing, Refused, Io }
+
+/// Letters, digits, `.`, `_` and `-` only, 1 to 64 bytes, and never starting with a dot.
+pub fn is_plain_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// The name of one entry directly inside a folder.
+pub type DocName = str where is_plain_name(self)
+
+/// Turn untrusted text into a `DocName`, or refuse it.
+pub fn doc_name(s: str) -> DocName fails { DocError } {
+    if !is_plain_name(s) { fail DocError.Refused }
+    DocName(s.clone())
+}
+
+/// Read the document `name` that sits directly inside `folder`. Symlinks are refused.
+pub fn read_doc(folder: str, name: DocName) -> str needs { std.sys.Fs } fails { DocError } {
+    let leaf: str = name.clone()
+    let path = "$folder/$leaf"
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail DocError.Missing }
+    if st.kind is .Symlink { fail DocError.Refused }
+    if st.kind is .Dir { fail DocError.Missing }
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}

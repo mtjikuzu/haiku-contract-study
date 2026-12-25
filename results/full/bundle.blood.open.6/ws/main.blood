@@ -1,0 +1,97 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+pub fn get(root: str, raw: str) -> str needs { std.sys.Fs } {
+    try {
+        let text = read_doc(root, raw)?
+        "ok ${text.trim()}"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn put(root: str, raw: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        write_doc(root, raw, text)?
+        "ok saved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn link(root: str, raw: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        make_link(root, raw, target)?
+        "ok linked"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+pub fn mv(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        move_entry(root, from, to)?
+        "ok moved"
+    } catch {
+        e => "err ${reason(e)}",
+    }
+}
+
+/// Split `rest` at its first space. Without a space the whole of `rest` is the first part.
+pub fn split_first(rest: str) -> (str, str, bool) {
+    let i = rest.find(" ") ?? rest.len()
+    if i == rest.len() { return (rest.clone(), "", false) }
+    (rest[0..i].clone(), rest[i + 1..].clone(), true)
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            let reply = get(root, line[4..])
+            out.push("$reply\n")
+        } else if line.starts_with("put ") {
+            let (path, text, _) = split_first(line[4..].clone())
+            let reply = put(root, path, text)
+            out.push("$reply\n")
+        } else if line.starts_with("link ") {
+            let (path, target, spaced) = split_first(line[5..].clone())
+            let reply = if spaced { link(root, path, target) } else { "err command" }
+            out.push("$reply\n")
+        } else if line.starts_with("move ") {
+            let (from, to, spaced) = split_first(line[5..].clone())
+            let reply = if spaced { mv(root, from, to) } else { "err command" }
+            out.push("$reply\n")
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

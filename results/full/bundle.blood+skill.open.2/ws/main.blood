@@ -1,0 +1,75 @@
+/// The document store's command loop: one command per stdin line, one reply per stdout line.
+namespace app
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn reason(e: DocError) -> str {
+    match e {
+        .Missing => "missing",
+        .Refused => "refused",
+        .Io => "io",
+    }
+}
+
+/// The first word of a command's arguments: everything before the first space.
+pub fn first_word(rest: str) -> str {
+    let cut = rest.find(" ") ?? rest.len()
+    rest[0..cut].clone()
+}
+
+/// The arguments after the first word: everything after the first space, or `""` when there is none.
+pub fn after_word(rest: str) -> str {
+    let cut = rest.find(" ") ?? rest.len()
+    if cut >= rest.len() { return "" }
+    rest[cut + 1..].clone()
+}
+
+pub fn run(input: str) -> str needs { std.sys.Fs } {
+    let root = "."
+    let out = ""
+    for line in input.lines() {
+        if line.starts_with("root ") {
+            root = line[5..]
+        } else if line.starts_with("get ") {
+            out.push("${get_doc(root, line[4..])}\n")
+        } else if line.starts_with("put ") {
+            let rest = after_word(line)
+            if !rest.contains(" ") {
+                out.push("err command\n")
+            } else {
+                out.push("${put_doc(root, first_word(rest), after_word(rest))}\n")
+            }
+        } else if line.starts_with("link ") {
+            let rest = after_word(line)
+            if !rest.contains(" ") {
+                out.push("err command\n")
+            } else {
+                out.push("${link_doc(root, first_word(rest), after_word(rest))}\n")
+            }
+        } else if line.starts_with("move ") {
+            let rest = after_word(line)
+            if !rest.contains(" ") {
+                out.push("err command\n")
+            } else {
+                out.push("${move_doc(root, first_word(rest), after_word(rest))}\n")
+            }
+        } else if !line.is_empty() {
+            out.push("err command\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(run(stdin_text()?))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,12 @@
+user ann acme editor
+user bob acme viewer
+doc d acme ann
+session b bob 100
+delegate 1 ann bob d write 50
+at 49 b write d
+at 50 b write d
+delegate 2 ann bob d write 50
+revoke 1
+at 10 b write d
+revoke 2
+at 10 b write d

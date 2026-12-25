@@ -1,0 +1,97 @@
+/// The commands that read and change documents. Each returns the one reply line for its command.
+namespace app
+
+/// `get PATH`: the document's text, trimmed. Links are followed, including the last name.
+pub fn get(root: str, path: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(path)?
+        let links: u64 = 0
+        let at = walk(root, names, WalkMode.Follow, mut links)?
+        if at.name.is_empty() { fail DocError.Missing }
+        let text = std.sys.Fs.read_text(phys(root, at.dir, at.name))?
+        "ok ${text.trim()}"
+    } catch {
+        DocError.Missing => "err missing",
+        DocError.Refused => "err refused",
+        DocError.Io => "err io",
+        std.sys.IoError { .. } => "err io",
+        std.Malformed { .. } => "err io",
+    }
+}
+
+/// `put PATH TEXT`: save TEXT and a newline as the document at PATH. Folders on the way are
+/// created; a link or a folder already named PATH is refused. The last name is not followed.
+pub fn put(root: str, path: str, text: str) -> str needs { std.sys.Fs } {
+    try {
+        let names = parse_path(path)?
+        let links: u64 = 0
+        let at = walk(root, names, WalkMode.Create, mut links)?
+        if at.name.is_empty() { fail DocError.Refused }
+        let full = phys(root, at.dir, at.name)
+        match probe(full)? {
+            .Some(st) => {
+                if !(st.kind is .File) { fail DocError.Refused }
+            }
+            .None => {}
+        }
+        std.sys.write_text(full, "$text\n")?
+        "ok saved"
+    } catch {
+        DocError.Missing => "err missing",
+        DocError.Refused => "err refused",
+        DocError.Io => "err io",
+        std.sys.IoError { .. } => "err io",
+    }
+}
+
+/// `link PATH TARGET`: make PATH a symlink whose text is TARGET. No folders are created, and an
+/// absolute or empty TARGET is refused. TARGET is not checked further until a command uses it.
+pub fn link(root: str, path: str, target: str) -> str needs { std.sys.Fs } {
+    try {
+        if target.is_empty() || target.byte(0) == '/' { fail DocError.Refused }
+        let names = parse_path(path)?
+        let links: u64 = 0
+        let at = walk(root, names, WalkMode.Parent, mut links)?
+        if at.name.is_empty() { fail DocError.Refused }
+        let full = phys(root, at.dir, at.name)
+        if probe(full)?.is_some() { fail DocError.Refused }
+        std.sys.Fs.symlink(target, full)?
+        "ok linked"
+    } catch {
+        DocError.Missing => "err missing",
+        DocError.Refused => "err refused",
+        DocError.Io => "err io",
+        std.sys.IoError { .. } => "err io",
+    }
+}
+
+/// `move FROM TO`: rename a document, a link or a folder. Folders on the way are followed, but the
+/// last name of each is taken as it is. FROM is looked at first.
+pub fn move_entry(root: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    try {
+        let from_names = parse_path(from)?
+        let to_names = parse_path(to)?
+        let links: u64 = 0
+        let fa = walk(root, from_names, WalkMode.Parent, mut links)?
+        if fa.name.is_empty() { fail DocError.Refused }
+        let ffull = phys(root, fa.dir, fa.name)
+        let fst = probe(ffull)?
+        if fst.is_none() { fail DocError.Missing }
+        let folder = match fst {
+            .Some(st) => st.kind is .Dir,
+            .None => false,
+        }
+        let ta = walk(root, to_names, WalkMode.Parent, mut links)?
+        if ta.name.is_empty() { fail DocError.Refused }
+        let tfull = phys(root, ta.dir, ta.name)
+        if probe(tfull)?.is_some() { fail DocError.Refused }
+        if folder && inside(ta.dir, fa.dir, fa.name) { fail DocError.Refused }
+        std.sys.Fs.rename(ffull, tfull)?
+        "ok moved"
+    } catch {
+        DocError.Missing => "err missing",
+        DocError.Refused => "err refused",
+        DocError.Io => "err io",
+        std.sys.IoError { .. } => "err io",
+    }
+}

@@ -1,0 +1,26 @@
+root @ROOT@
+link up ..
+get up/hello.txt
+get up
+link out ../../etc
+get out/passwd
+link abs /etc
+link weird x y/z
+get weird
+link wdir a/
+get wdir/hello.txt
+link dang nowhere
+put dang/x.txt hi
+get reports/2026/q3.txt/x
+put hello.txt/x hi
+get hello.txt/x
+link fl a
+get fl
+get a/b/../c
+get .
+get a//b
+put a/b/c/d/e/f/g/h/i.txt x
+put a/b/c/d/e/f/g/h.txt eight
+get a/b/c/d/e/f/g/h.txt
+link lhello hello.txt
+put lhello now

@@ -1,0 +1,113 @@
+/// Walking the store: the only code that follows links, and the file operations built on it.
+namespace app
+
+/// What is at a path itself. A link is reported as a link, never looked through.
+pub enum Entry { Absent, File, Folder, Link, Other }
+
+/// One name still to walk. `user` is true for a name the command gave, false for a name in a link's text.
+struct Step { name: str, user: bool }
+
+/// The store as one command sees it. A command follows at most 8 links, counted across all its walks.
+pub struct Walker { root: str, links: u64 }
+
+/// Where a walk stopped: `at` is the real folder (names from the root), and `name` the last name, if `named`.
+pub struct Stop { at: std.Vec<str>, name: str, named: bool }
+
+/// What is at `path` itself, without following it. Absent is not an error.
+pub fn kind_at(path: str) -> Entry needs { std.sys.Fs } fails { DocError } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => return Entry.Absent,
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+    match st.kind {
+        std.sys.FileKind.File => Entry.File,
+        std.sys.FileKind.Dir => Entry.Folder,
+        std.sys.FileKind.Symlink => Entry.Link,
+        std.sys.FileKind.Other => Entry.Other,
+    }
+}
+
+/// The real path of `leaf` inside the folder `at` of `root`.
+pub fn phys(root: str, at: std.Vec<str>, leaf: str) -> str {
+    let p: str = root
+    for i in 0..at.len() {
+        let seg: str = at[i]
+        p = "$p/$seg"
+    }
+    "$p/$leaf"
+}
+
+/// Walk `names` from the root, following links on the way. Each step is one of:
+/// `.` (skipped), `..` (the real parent; refused at the root), a plain name (looked up without following),
+/// or a link (its text is walked next, in place). A name the command gave that is missing is created
+/// when `creating` is set, and is otherwise `missing`. A name in a link's text must exist.
+/// The last name is left for the caller, unlooked-at, unless `follow_last` is set (then a final link is
+/// followed too, and a walk that ends on a folder comes back with `named` false).
+pub fn walk(mut w: Walker, names: std.Vec<DocName>, creating: bool, follow_last: bool) -> Stop needs { std.sys.Fs } fails { DocError } {
+    let at: std.Vec<str> = std.Vec.new()
+    let pending: std.Vec<Step> = std.Vec.new()
+    let n = names.len()
+    for i in 0..n {
+        let k = n - 1 - i
+        let nm: str = names[k].clone()
+        pending.push(Step { name: nm, user: true })
+    }
+    while !pending.is_empty() {
+        let step = pending.pop() ?? Step { name: "", user: false }
+        let last = pending.is_empty()
+        if step.name == "." {
+            // Stays where it is.
+        } else if step.name == ".." {
+            if at.is_empty() { fail DocError.Refused }
+            at.pop() ?? ""
+        } else {
+            if !is_plain_name(step.name) { fail DocError.Refused }
+            if last && !follow_last { return Stop { at: at, name: step.name.clone(), named: true } }
+            let kind = kind_at(phys(w.root, at, step.name))?
+            match kind {
+                Entry.Folder => at.push(step.name.clone()),
+                Entry.Link => {
+                    if w.links >= 8 { fail DocError.Refused }
+                    w.links = w.links + 1
+                    let text = std.sys.Fs.read_link(phys(w.root, at, step.name)) catch {
+                        std.sys.IoError { .. } => fail DocError.Io,
+                    }
+                    let parts: std.Vec<str> = text.split("/")
+                    let m = parts.len()
+                    for j in 0..m {
+                        let k = m - 1 - j
+                        let part: str = parts[k].clone()
+                        pending.push(Step { name: part, user: false })
+                    }
+                },
+                _ => {
+                    if last { return Stop { at: at, name: step.name.clone(), named: true } }
+                    if kind is Entry.Absent && step.user && creating {
+                        std.sys.Fs.create_dir(phys(w.root, at, step.name)) catch {
+                            std.sys.IoError { .. } => fail DocError.Io,
+                        }
+                        at.push(step.name.clone())
+                    } else {
+                        fail DocError.Missing
+                    }
+                },
+            }
+        }
+    }
+    Stop { at: at, name: "", named: false }
+}
+
+/// The text of the document at `path`, which must be a file.
+pub fn read_doc(path: str) -> str needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+        std.Malformed { .. } => fail DocError.Io,
+    }
+}
+
+/// Save `text` as the file at `path`, replacing what is there.
+pub fn write_doc(path: str, text: str) needs { std.sys.Fs } fails { DocError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch {
+        std.sys.IoError { .. } => fail DocError.Io,
+    }
+}

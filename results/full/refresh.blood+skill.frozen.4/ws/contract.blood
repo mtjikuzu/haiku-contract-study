@@ -1,0 +1,34 @@
+/// The contract of the token checker: what a key is, and what a verified token promises.
+namespace app
+
+pub enum TokenError { Malformed, Algorithm, Signature, Expired, Early, Unknown }
+
+/// A signing key: at least 16 bytes.
+pub type Key = str where self.len() >= 16
+
+pub struct Claims { pub sub: str, pub exp: u64 }
+
+/// Whether `tag` is the HMAC-SHA256 of `data` under `key`, compared in constant time.
+pub fn mac_ok(key: Key, data: str, tag: Vec<u8>) -> bool
+    requires tag.len() == 32
+{
+    let secret: str = key.clone()
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+/// Check a token `header.payload.tag` at time `now`. Whatever it returns has not expired.
+pub fn verify_token(key: Key, now: u64, token: str) -> Claims fails { TokenError }
+    ensures { c => c.exp > now }
+{
+    let parts = token.split(".")
+    if parts.len() != 3 { fail TokenError.Malformed }
+    let header = decode_fields(parts[0])?
+    let payload = decode_fields(parts[1])?
+    let tag = decode(parts[2])?
+    if field(header, "alg")? != "HS256" { fail TokenError.Algorithm }
+    if tag.len() != 32 { fail TokenError.Signature }
+    if !mac_ok(key, "${parts[0]}.${parts[1]}", tag) { fail TokenError.Signature }
+    let exp = number(field(payload, "exp")?)?
+    if exp <= now { fail TokenError.Expired }
+    Claims { sub: field(payload, "sub")?, exp }
+}

@@ -1,0 +1,9 @@
+root @ROOT@
+link reports/latest.txt 2026/q3.txt
+get reports/latest.txt
+link a/r ../reports
+get a/r/2026/q3.txt
+link a/r x
+put a/r/new.txt via link
+get reports/new.txt
+link z /etc

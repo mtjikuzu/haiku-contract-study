@@ -1,0 +1,9 @@
+deny tenant
+allow
+allow
+deny tenant
+allow
+deny tenant
+allow
+allow
+allow
